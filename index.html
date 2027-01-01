@@ -40,8 +40,14 @@
   <div id="app">
     <!-- タイトル画面 -->
     <div id="title-screen" class="title-screen" role="button" tabindex="0" aria-label="CLOZET MAIDEN タイトル画面 - タップしてスタート">
-      <img src="assets/clozetmaiden.png" alt="" class="title-bg-blur" aria-hidden="true" />
-      <img src="assets/clozetmaiden.png" alt="CLOZET MAIDEN - クロゼット・メイデン" class="title-art" />
+      <picture class="title-bg-picture" aria-hidden="true">
+        <source media="(orientation: portrait)" srcset="assets/clozetmaiden_h.png" />
+        <img src="assets/clozetmaiden.png" alt="" class="title-bg-blur" aria-hidden="true" />
+      </picture>
+      <picture class="title-art-picture">
+        <source media="(orientation: portrait)" srcset="assets/clozetmaiden_h.png" />
+        <img src="assets/clozetmaiden.png" alt="CLOZET MAIDEN - クロゼット・メイデン" class="title-art" />
+      </picture>
       <div class="title-prompt-wrap">
         <span class="title-prompt">✨ TAP TO START ✨</span>
       </div>

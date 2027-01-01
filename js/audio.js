@@ -209,6 +209,32 @@ class SoundEngine {
     });
   }
 
+  playGachaCharge() {
+    const notes = [330, 392, 440, 523.25, 587.33, 659.25];
+    notes.forEach((n, i) => {
+      this.playTone({ type: "triangle", freq: n, duration: 0.09, gain: 0.08 + i * 0.008, delay: i * 0.12 });
+    });
+  }
+
+  playGachaReveal(rarity = "common") {
+    if (rarity === "legendary") {
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+      notes.forEach((n, i) => {
+        this.playTone({ type: "square", freq: n, duration: 0.15, gain: 0.11, delay: i * 0.065 });
+      });
+    } else if (rarity === "epic") {
+      const notes = [440, 554.37, 659.25, 880, 1108.73];
+      notes.forEach((n, i) => {
+        this.playTone({ type: "triangle", freq: n, duration: 0.14, gain: 0.11, delay: i * 0.07 });
+      });
+    } else if (rarity === "rare") {
+      this.playChest();
+    } else {
+      this.playTone({ type: "triangle", freq: 523.25, duration: 0.1, gain: 0.09, delay: 0 });
+      this.playTone({ type: "triangle", freq: 783.99, duration: 0.14, gain: 0.1, delay: 0.08 });
+    }
+  }
+
   playEquip() {
     this.playTone({ type: "triangle", freq: 440, endFreq: 660, duration: 0.07, gain: 0.09 });
   }

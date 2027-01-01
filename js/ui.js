@@ -5,8 +5,15 @@ import {
   SLOT_LABELS,
   RARITIES,
   WEAPON_TYPES,
+  EQUIPMENT_SERIES,
+  SHOP_BOXES,
   getItemCodexKey,
   getItemCodexCatalog,
+  getItemSeries,
+  getActiveSeriesBonuses,
+  getWeaponUniqueEffect,
+  getWeaponHoldProfile,
+  getItemPowerScore,
   getEffectiveItemStats,
   getUpgradeCost,
   getSellPrice,
@@ -18,13 +25,45 @@ import { BASE_ELEMENTS, FUSION_ELEMENTS, ULTIMATE_ELEMENTS } from "./elements.js
 import { calculateEquipmentStats } from "./player.js";
 import { STAGES } from "./stages.js";
 
-// 実績（アチーブメント）＆報酬ゴールド定義
+function getDiscoveredItemCount(st) {
+  const set = new Set(st?.discoveredItems || []);
+  for (const it of st?.inventory || []) {
+    if (it) set.add(getItemCodexKey(it));
+  }
+  return set.size;
+}
+
+function getTotalCodexItemCount() {
+  const catalog = getItemCodexCatalog();
+  return SLOTS.reduce((sum, s) => sum + (catalog[s]?.length || 0), 0);
+}
+
+function hasFourPieceSeriesEquipped(st) {
+  if (!st?.equipped || !Array.isArray(st?.inventory)) return false;
+  const eqMap = {};
+  for (const [slot, id] of Object.entries(st.equipped)) {
+    eqMap[slot] = st.inventory.find((i) => i.id === id) || null;
+  }
+  return getActiveSeriesBonuses(eqMap).some((entry) => entry.count >= 4);
+}
+
+function getLayeredActiveCount(st) {
+  return SLOTS.filter((s) => Boolean(st?.layered?.[s])).length;
+}
+
+function getSavedPresetCount(st) {
+  return Array.isArray(st?.presets) ? st.presets.filter(Boolean).length : 0;
+}
+
+// 実績（アチーブメント）＆報酬ゴールド＆解除パッシブ定義（全40種）
 export const ACHIEVEMENTS = [
+  // --- 討伐・戦闘 ---
   {
     id: "kills_100",
     title: "駆け出しサバイバー",
     desc: "累計で敵を100体撃破する",
     reward: 120,
+    passive: { label: "攻撃力 +5", stats: { atk: 5 } },
     check: (st) => (st.career?.totalKills || 0) >= 100,
     progress: (st) => `${Math.min(100, st.career?.totalKills || 0)} / 100`,
   },
@@ -33,14 +72,90 @@ export const ACHIEVEMENTS = [
     title: "歴戦の乙女",
     desc: "累計で敵を500体撃破する",
     reward: 400,
+    passive: { label: "攻撃力 +10%", stats: { atkPct: 0.1 } },
     check: (st) => (st.career?.totalKills || 0) >= 500,
     progress: (st) => `${Math.min(500, st.career?.totalKills || 0)} / 500`,
   },
+  {
+    id: "kills_2000",
+    title: "千斬りの戦乙女",
+    desc: "累計で敵を2,000体撃破する",
+    reward: 900,
+    passive: { label: "クリ率 +6% / 攻撃速度 +6%", stats: { critRate: 0.06, attackSpeed: 0.06 } },
+    check: (st) => (st.career?.totalKills || 0) >= 2000,
+    progress: (st) => `${Math.min(2000, st.career?.totalKills || 0)} / 2000`,
+  },
+  {
+    id: "kills_5000",
+    title: "無双のクロゼット姫",
+    desc: "累計で敵を5,000体撃破する",
+    reward: 1500,
+    passive: { label: "攻撃力 +15% / 攻撃速度 +8%", stats: { atkPct: 0.15, attackSpeed: 0.08 } },
+    check: (st) => (st.career?.totalKills || 0) >= 5000,
+    progress: (st) => `${Math.min(5000, st.career?.totalKills || 0)} / 5000`,
+  },
+  {
+    id: "boss_slayer_5",
+    title: "ボスハンター",
+    desc: "累計でステージボスを5体撃破する",
+    reward: 450,
+    passive: { label: "攻撃力 +8 / 防御力 +3", stats: { atk: 8, def: 3 } },
+    check: (st) => (st.career?.bossKills || 0) >= 5,
+    progress: (st) => `${Math.min(5, st.career?.bossKills || 0)} / 5`,
+  },
+  {
+    id: "boss_slayer_15",
+    title: "魔王殺し",
+    desc: "累計でステージボスを15体撃破する",
+    reward: 1000,
+    passive: { label: "攻撃力 +14 / クリ率 +5%", stats: { atk: 14, critRate: 0.05 } },
+    check: (st) => (st.career?.bossKills || 0) >= 15,
+    progress: (st) => `${Math.min(15, st.career?.bossKills || 0)} / 15`,
+  },
+  {
+    id: "battles_10",
+    title: "常連冒険者",
+    desc: "バトルに累計10回挑戦する",
+    reward: 200,
+    passive: { label: "最大HP +18 / 移動速度 +6", stats: { maxHp: 18, moveSpeed: 6 } },
+    check: (st) => (st.career?.battlesPlayed || 0) >= 10,
+    progress: (st) => `${Math.min(10, st.career?.battlesPlayed || 0)} / 10`,
+  },
+  {
+    id: "battle_lv10",
+    title: "急成長の才能",
+    desc: "1回のバトルで Lv.10 に到達する",
+    reward: 300,
+    passive: { label: "経験値獲得 +10% / 回収範囲 +14px", stats: { expBonus: 0.1, pickupRange: 14 } },
+    check: (st) => (st.career?.maxBattleLevel || 0) >= 10,
+    progress: (st) => `最高 Lv.${Math.min(10, st.career?.maxBattleLevel || 0)} / 10`,
+  },
+  {
+    id: "battle_lv20",
+    title: "覚醒せし超新星",
+    desc: "1回のバトルで Lv.20 に到達する",
+    reward: 750,
+    passive: { label: "経験値獲得 +15% / 攻撃力 +10", stats: { expBonus: 0.15, atk: 10 } },
+    check: (st) => (st.career?.maxBattleLevel || 0) >= 20,
+    progress: (st) => `最高 Lv.${Math.min(20, st.career?.maxBattleLevel || 0)} / 20`,
+  },
+  {
+    id: "all_weapons",
+    title: "武器マスター",
+    desc: "全5武器種（短剣・片手剣・大剣・槍・魔法杖）すべてでバトルに出撃する",
+    reward: 450,
+    passive: { label: "攻撃力 +8 / 攻撃リーチ +8%", stats: { atk: 8, reachPct: 0.08 } },
+    check: (st) => (st.career?.weaponTypesUsed?.length || 0) >= Object.keys(WEAPON_TYPES).length,
+    progress: (st) => `${Math.min(5, st.career?.weaponTypesUsed?.length || 0)} / 5`,
+  },
+
+  // --- ステージ攻略・エンドレス ---
   {
     id: "clear_s1",
     title: "草原の覇者",
     desc: "Stage 1「はじまりの草原」をクリアする",
     reward: 150,
+    passive: { label: "最大HP +20", stats: { maxHp: 20 } },
     check: (st) => (st.clearedStages || []).includes("meadow"),
   },
   {
@@ -48,6 +163,7 @@ export const ACHIEVEMENTS = [
     title: "黄昏の森の守護者",
     desc: "Stage 2「黄昏の森」をクリアする",
     reward: 300,
+    passive: { label: "移動速度 +10 / 回避率 +3%", stats: { moveSpeed: 10, dodge: 0.03 } },
     check: (st) => (st.clearedStages || []).includes("twilight_forest"),
   },
   {
@@ -55,45 +171,275 @@ export const ACHIEVEMENTS = [
     title: "クリスタル竜殺し",
     desc: "Stage 3「クリスタル洞窟」をクリアする",
     reward: 600,
+    passive: { label: "防御力 +4 / クリ率 +4%", stats: { def: 4, critRate: 0.04 } },
     check: (st) => (st.clearedStages || []).includes("crystal_cave"),
   },
   {
-    id: "first_fusion",
-    title: "元素錬金術師",
-    desc: "いずれかの2属性合成（氷・蒸気など）を覚醒させる",
-    reward: 200,
-    check: (st) => Object.keys(FUSION_ELEMENTS).some((id) => (st.discoveredElements || []).includes(id)),
-  },
-  {
-    id: "first_ultimate",
-    title: "理を超える者",
-    desc: "全属性統合（星・創世・混沌のいずれか）を覚醒させる",
-    reward: 500,
-    check: (st) => Object.keys(ULTIMATE_ELEMENTS).some((id) => (st.discoveredElements || []).includes(id)),
-  },
-  {
-    id: "upgrade_5",
-    title: "名工の鍛冶",
-    desc: "いずれかの装備を +5 以上に強化する",
-    reward: 350,
-    check: (st) => (st.career?.maxUpgrade || 0) >= 5 || (st.inventory || []).some((i) => (i.level || 0) >= 5),
-  },
-  {
-    id: "get_legendary",
-    title: "黄金の輝き",
-    desc: "Legendary装備を所持する",
-    reward: 450,
-    check: (st) => (st.inventory || []).some((i) => i.rarity === "legendary"),
+    id: "clear_all_story",
+    title: "三界制覇",
+    desc: "Stage 1〜3 をすべてクリアする",
+    reward: 700,
+    passive: { label: "最大HP +30 / 防御力 +5 / 獲得ゴールド +10%", stats: { maxHp: 30, def: 5, goldBonus: 0.1 } },
+    check: (st) => ["meadow", "twilight_forest", "crystal_cave"].every((id) => (st.clearedStages || []).includes(id)),
+    progress: (st) => {
+      const cnt = ["meadow", "twilight_forest", "crystal_cave"].filter((id) => (st.clearedStages || []).includes(id)).length;
+      return `${cnt} / 3`;
+    },
   },
   {
     id: "endless_180",
     title: "星屑の旅人",
     desc: "Stage 4（エンドレス）で3分（180秒）以上生存する",
     reward: 800,
+    passive: { label: "最大HP +25 / 攻撃力 +6 / 防御力 +3", stats: { maxHp: 25, atk: 6, def: 3 } },
     check: (st) => (st.career?.endlessBestSec || 0) >= 180,
     progress: (st) => `${Math.floor(st.career?.endlessBestSec || 0)}秒 / 180秒`,
   },
+  {
+    id: "endless_360",
+    title: "星海の超越者",
+    desc: "Stage 4（エンドレス）で6分（360秒）以上生存する",
+    reward: 1200,
+    passive: { label: "攻撃力 +12% / 最大HP +35", stats: { atkPct: 0.12, maxHp: 35 } },
+    check: (st) => (st.career?.endlessBestSec || 0) >= 360,
+    progress: (st) => `${Math.floor(st.career?.endlessBestSec || 0)}秒 / 360秒`,
+  },
+  {
+    id: "endless_600",
+    title: "永遠の星詠み",
+    desc: "Stage 4（エンドレス）で10分（600秒）以上生存する",
+    reward: 2000,
+    passive: { label: "最大HP +50 / 防御力 +6 / 攻撃速度 +10%", stats: { maxHp: 50, def: 6, attackSpeed: 0.1 } },
+    check: (st) => (st.career?.endlessBestSec || 0) >= 600,
+    progress: (st) => `${Math.floor(st.career?.endlessBestSec || 0)}秒 / 600秒`,
+  },
+
+  // --- 着せ替え・装備図鑑・コーデ ---
+  {
+    id: "codex_20",
+    title: "おしゃれ見習い",
+    desc: "装備図鑑に20種類以上の装備を登録する",
+    reward: 150,
+    passive: { label: "移動速度 +8 / 回収範囲 +16px", stats: { moveSpeed: 8, pickupRange: 16 } },
+    check: (st) => getDiscoveredItemCount(st) >= 20,
+    progress: (st) => `${Math.min(20, getDiscoveredItemCount(st))} / 20`,
+  },
+  {
+    id: "codex_50",
+    title: "ファッションリーダー",
+    desc: "装備図鑑に50種類以上の装備を登録する",
+    reward: 400,
+    passive: { label: "回避率 +5% / 経験値獲得 +10%", stats: { dodge: 0.05, expBonus: 0.1 } },
+    check: (st) => getDiscoveredItemCount(st) >= 50,
+    progress: (st) => `${Math.min(50, getDiscoveredItemCount(st))} / 50`,
+  },
+  {
+    id: "codex_90",
+    title: "クロゼットマスター",
+    desc: "装備図鑑に90種類以上の装備を登録する",
+    reward: 1000,
+    passive: { label: "最大HP +30 / 攻撃力 +10 / 獲得ゴールド +12%", stats: { maxHp: 30, atk: 10, goldBonus: 0.12 } },
+    check: (st) => getDiscoveredItemCount(st) >= 90,
+    progress: (st) => `${Math.min(90, getDiscoveredItemCount(st))} / 90`,
+  },
+  {
+    id: "codex_complete",
+    title: "完全なるクロゼット",
+    desc: "装備図鑑のすべての装備を登録しコンプリートする",
+    reward: 3000,
+    passive: { label: "攻撃力 +15% / 最大HP +60 / 回避率 +6%", stats: { atkPct: 0.15, maxHp: 60, dodge: 0.06 } },
+    check: (st) => getDiscoveredItemCount(st) >= getTotalCodexItemCount(),
+    progress: (st) => `${getDiscoveredItemCount(st)} / ${getTotalCodexItemCount()}`,
+  },
+  {
+    id: "series_full",
+    title: "トータルコーディネーター",
+    desc: "同じ衣装シリーズの防具を4部位以上同時に装備する",
+    reward: 250,
+    passive: { label: "回避率 +4% / 攻撃リーチ +6%", stats: { dodge: 0.04, reachPct: 0.06 } },
+    check: (st) => Boolean(st.career?.seriesSetAchieved) || hasFourPieceSeriesEquipped(st),
+  },
+  {
+    id: "layered_stylist",
+    title: "ミラージュスタイリスト",
+    desc: "重ね着（見た目装備）を1部位以上設定する",
+    reward: 120,
+    passive: { label: "移動速度 +6 / クリ率 +3%", stats: { moveSpeed: 6, critRate: 0.03 } },
+    check: (st) => Boolean(st.career?.usedLayered) || getLayeredActiveCount(st) >= 1,
+  },
+  {
+    id: "layered_full",
+    title: "全身イリュージョン",
+    desc: "重ね着（見た目装備）を5部位以上同時に設定する",
+    reward: 300,
+    passive: { label: "回避率 +5% / クリ率 +4%", stats: { dodge: 0.05, critRate: 0.04 } },
+    check: (st) => Boolean(st.career?.fullLayeredAchieved) || getLayeredActiveCount(st) >= 5,
+    progress: (st) => `${Math.min(5, st.career?.fullLayeredAchieved ? 5 : getLayeredActiveCount(st))} / 5`,
+  },
+  {
+    id: "hair_collector",
+    title: "カラーチェンジ好き",
+    desc: "髪色・瞳カラーを3色以上試す",
+    reward: 120,
+    passive: { label: "移動速度 +6 / 回避率 +2%", stats: { moveSpeed: 6, dodge: 0.02 } },
+    check: (st) => (st.career?.usedHairThemes?.length || 1) >= 3,
+    progress: (st) => `${Math.min(3, st.career?.usedHairThemes?.length || 1)} / 3`,
+  },
+  {
+    id: "preset_master",
+    title: "マイコーデ設計士",
+    desc: "コーデプリセットを3枠すべて保存する",
+    reward: 180,
+    passive: { label: "最大HP +15 / 回収範囲 +15px", stats: { maxHp: 15, pickupRange: 15 } },
+    check: (st) => getSavedPresetCount(st) >= 3,
+    progress: (st) => `${Math.min(3, getSavedPresetCount(st))} / 3`,
+  },
+
+  // --- 属性覚醒・合成 ---
+  {
+    id: "all_base_elements",
+    title: "四大元素の使い手",
+    desc: "基本4属性（火・水・風・雷）をすべて覚醒させる",
+    reward: 250,
+    passive: { label: "攻撃速度 +6% / 攻撃リーチ +6%", stats: { attackSpeed: 0.06, reachPct: 0.06 } },
+    check: (st) => Object.keys(BASE_ELEMENTS).every((id) => (st.discoveredElements || []).includes(id)),
+    progress: (st) => {
+      const cnt = Object.keys(BASE_ELEMENTS).filter((id) => (st.discoveredElements || []).includes(id)).length;
+      return `${cnt} / 4`;
+    },
+  },
+  {
+    id: "first_fusion",
+    title: "元素錬金術師",
+    desc: "いずれかの2属性合成（氷・蒸気など）を覚醒させる",
+    reward: 200,
+    passive: { label: "攻撃リーチ +8%", stats: { reachPct: 0.08 } },
+    check: (st) => Object.keys(FUSION_ELEMENTS).some((id) => (st.discoveredElements || []).includes(id)),
+  },
+  {
+    id: "all_fusions",
+    title: "大賢者の秘奥",
+    desc: "2属性合成（全6種）をすべて図鑑に登録する",
+    reward: 700,
+    passive: { label: "攻撃力 +8% / クリ率 +5%", stats: { atkPct: 0.08, critRate: 0.05 } },
+    check: (st) => Object.keys(FUSION_ELEMENTS).every((id) => (st.discoveredElements || []).includes(id)),
+    progress: (st) => {
+      const cnt = Object.keys(FUSION_ELEMENTS).filter((id) => (st.discoveredElements || []).includes(id)).length;
+      return `${cnt} / 6`;
+    },
+  },
+  {
+    id: "first_ultimate",
+    title: "理を超える者",
+    desc: "全属性統合（星・創世・混沌のいずれか）を覚醒させる",
+    reward: 500,
+    passive: { label: "経験値獲得 +15%", stats: { expBonus: 0.15 } },
+    check: (st) => Object.keys(ULTIMATE_ELEMENTS).some((id) => (st.discoveredElements || []).includes(id)),
+  },
+  {
+    id: "all_ultimates",
+    title: "万象の支配者",
+    desc: "究極3系統（星・創世・混沌）をすべて図鑑に登録する",
+    reward: 1500,
+    passive: { label: "攻撃力 +12% / 攻撃リーチ +12% / 経験値 +15%", stats: { atkPct: 0.12, reachPct: 0.12, expBonus: 0.15 } },
+    check: (st) => Object.keys(ULTIMATE_ELEMENTS).every((id) => (st.discoveredElements || []).includes(id)),
+    progress: (st) => {
+      const cnt = Object.keys(ULTIMATE_ELEMENTS).filter((id) => (st.discoveredElements || []).includes(id)).length;
+      return `${cnt} / 3`;
+    },
+  },
+
+  // --- ハクスラ強化・厳選・ショップ・資産 ---
+  {
+    id: "upgrade_5",
+    title: "名工の鍛冶",
+    desc: "いずれかの装備を +5 以上に強化する",
+    reward: 350,
+    passive: { label: "攻撃速度 +8%", stats: { attackSpeed: 0.08 } },
+    check: (st) => (st.career?.maxUpgrade || 0) >= 5 || (st.inventory || []).some((i) => (i.level || 0) >= 5),
+  },
+  {
+    id: "upgrade_10",
+    title: "伝説の鍛冶師",
+    desc: "いずれかの装備を +10 以上に強化する",
+    reward: 850,
+    passive: { label: "攻撃力 +12 / 防御力 +5", stats: { atk: 12, def: 5 } },
+    check: (st) => (st.career?.maxUpgrade || 0) >= 10 || (st.inventory || []).some((i) => (i.level || 0) >= 10),
+  },
+  {
+    id: "upgrade_total_25",
+    title: "不屈のハンマー",
+    desc: "装備強化を累計25回行う",
+    reward: 500,
+    passive: { label: "攻撃力 +9 / 防御力 +4", stats: { atk: 9, def: 4 } },
+    check: (st) => (st.career?.totalUpgrades || 0) >= 25,
+    progress: (st) => `${Math.min(25, st.career?.totalUpgrades || 0)} / 25`,
+  },
+  {
+    id: "reroll_10",
+    title: "妥協なき厳選家",
+    desc: "OP再抽選を累計10回行う",
+    reward: 350,
+    passive: { label: "クリ率 +5% / 攻撃速度 +5%", stats: { critRate: 0.05, attackSpeed: 0.05 } },
+    check: (st) => (st.career?.rerollCount || 0) >= 10,
+    progress: (st) => `${Math.min(10, st.career?.rerollCount || 0)} / 10`,
+  },
+  {
+    id: "get_legendary",
+    title: "黄金の輝き",
+    desc: "Legendary装備を所持する",
+    reward: 450,
+    passive: { label: "獲得ゴールド +15% / 回収範囲 +20px", stats: { goldBonus: 0.15, pickupRange: 20 } },
+    check: (st) => (st.inventory || []).some((i) => i.rarity === "legendary"),
+  },
+  {
+    id: "sell_30",
+    title: "クロゼット整理上手",
+    desc: "装備を累計30個売却する",
+    reward: 250,
+    passive: { label: "獲得ゴールド +10% / 移動速度 +8", stats: { goldBonus: 0.1, moveSpeed: 8 } },
+    check: (st) => (st.career?.totalSells || 0) >= 30,
+    progress: (st) => `${Math.min(30, st.career?.totalSells || 0)} / 30`,
+  },
+  {
+    id: "shop_5",
+    title: "お得意様",
+    desc: "拠点ショップで装備ボックスを累計5回購入する",
+    reward: 300,
+    passive: { label: "獲得ゴールド +10% / 回収範囲 +18px", stats: { goldBonus: 0.1, pickupRange: 18 } },
+    check: (st) => (st.career?.shopBuys || 0) >= 5,
+    progress: (st) => `${Math.min(5, st.career?.shopBuys || 0)} / 5`,
+  },
+  {
+    id: "shop_20",
+    title: "VIPロイヤル顧客",
+    desc: "拠点ショップで装備ボックスを累計20回購入する",
+    reward: 900,
+    passive: { label: "獲得ゴールド +15% / 回収範囲 +24px", stats: { goldBonus: 0.15, pickupRange: 24 } },
+    check: (st) => (st.career?.shopBuys || 0) >= 20,
+    progress: (st) => `${Math.min(20, st.career?.shopBuys || 0)} / 20`,
+  },
+  {
+    id: "rich_5000",
+    title: "黄金の資産家",
+    desc: "所持ゴールドが 5,000 G 以上に達する",
+    reward: 500,
+    passive: { label: "獲得ゴールド +12% / 最大HP +25", stats: { goldBonus: 0.12, maxHp: 25 } },
+    check: (st) => Math.max(st.gold || 0, st.career?.maxGoldHeld || 0) >= 5000,
+    progress: (st) => `${Math.min(5000, Math.max(st.gold || 0, st.career?.maxGoldHeld || 0)).toLocaleString()} / 5,000 G`,
+  },
 ];
+
+export function isAchievementUnlocked(ach, state) {
+  if (!ach || !state) return false;
+  return Boolean(ach.check(state) || (state.claimedAchievements || []).includes(ach.id));
+}
+
+export function getActiveAchievementPassives(state) {
+  if (!state) return [];
+  const disabled = new Set(state.disabledAchievementPassives || []);
+  return ACHIEVEMENTS.filter((ach) => ach.passive && isAchievementUnlocked(ach, state) && !disabled.has(ach.id));
+}
 
 const STAT_META = {
   maxHp: { label: "最大HP", fmt: (v) => `${Math.round(v)}` },
@@ -110,10 +456,17 @@ export class GameUI {
   constructor(callbacks) {
     this.cb = callbacks;
     this.filterSlot = "all";
+    this.sortBy = "rarity";
     this.selectedItemId = null;
     this.previewPose = "idle"; // idle | walk
     this.previewFacing = 1;
     this.codexTab = "elements";
+    this.achFilter = "all"; // all | unlocked | locked | claimable
+    this._choiceTriggers = [];
+    this._lastResultPayload = null;
+    this._lastShopResult = null;
+    this._gachaTimers = [];
+    this._gachaState = null; // { phase: "playing" | "revealed", box, result, state }
 
     // DOM参照
     this.campScreen = document.getElementById("camp-screen");
@@ -122,8 +475,10 @@ export class GameUI {
     this.elementModal = document.getElementById("element-modal");
     this.resultModal = document.getElementById("result-modal");
     this.pauseModal = document.getElementById("pause-modal");
+    this.retreatModal = document.getElementById("retreat-modal");
     this.codexModal = document.getElementById("codex-modal");
     this.settingsModal = document.getElementById("settings-modal");
+    this.shopModal = document.getElementById("shop-modal");
     this.elSettingsSaveText = document.getElementById("settings-save-text");
     this.elSettingsStatus = document.getElementById("settings-status");
     this.elImportFileInput = document.getElementById("input-import-file");
@@ -131,6 +486,24 @@ export class GameUI {
     this.elSettingsBgmVolVal = document.getElementById("val-settings-bgm-vol");
     this.elSettingsSeVol = document.getElementById("range-settings-se-vol");
     this.elSettingsSeVolVal = document.getElementById("val-settings-se-vol");
+    this.elSettingsVersionTag = document.getElementById("settings-version-tag");
+    this.elPauseBgmVol = document.getElementById("range-pause-bgm-vol");
+    this.elPauseBgmVolVal = document.getElementById("val-pause-bgm-vol");
+    this.elPauseSeVol = document.getElementById("range-pause-se-vol");
+    this.elPauseSeVolVal = document.getElementById("val-pause-se-vol");
+    this.elShopBtn = document.getElementById("btn-open-shop");
+    this.elShopGold = document.getElementById("shop-gold");
+    this.elShopSubtitle = document.getElementById("shop-subtitle");
+    this.elShopBoxList = document.getElementById("shop-box-list");
+    this.elShopResultArea = document.getElementById("shop-result-area");
+    this.shopGachaOverlay = document.getElementById("shop-gacha-overlay");
+    this.elGachaStage = document.getElementById("shop-gacha-stage");
+    this.elGachaSparks = document.getElementById("gacha-sparks");
+    this.elGachaBoxPhase = document.getElementById("gacha-box-phase");
+    this.elGachaBoxIcon = document.getElementById("gacha-box-icon");
+    this.elGachaBoxLabel = document.getElementById("gacha-box-label");
+    this.elGachaRevealPhase = document.getElementById("gacha-reveal-phase");
+    this.elGachaSkipBtn = document.getElementById("btn-gacha-skip");
 
     this.previewCanvas = document.getElementById("preview-canvas");
     this.previewCtx = this.previewCanvas.getContext("2d");
@@ -145,6 +518,7 @@ export class GameUI {
     this.elEquippedSlots = document.getElementById("equipped-slots");
     this.elCampStats = document.getElementById("camp-stats");
     this.elWeaponInfo = document.getElementById("camp-weapon-info");
+    this.elCampSetBonuses = document.getElementById("camp-set-bonuses");
     this.elInvCount = document.getElementById("inv-count");
     this.elInvList = document.getElementById("inventory-list");
     this.elItemDetail = document.getElementById("item-detail");
@@ -153,7 +527,10 @@ export class GameUI {
     this.elDebugBtn = document.getElementById("btn-debug-wardrobe");
     this.elDebugBar = document.getElementById("debug-wardrobe-bar");
     this.elDebugSeriesSelect = document.getElementById("debug-series-select");
+    this.elBulkSellGroup = document.getElementById("bulk-sell-group");
+    this.elBulkSellRarity = document.getElementById("bulk-sell-rarity");
     this.elBulkSellBtn = document.getElementById("btn-bulk-sell");
+    this.elInvSortSelect = document.getElementById("inv-sort-select");
     this.elLayeredCountBadge = document.getElementById("layered-count-badge");
     this.debugActive = false;
     this.codexPaletteChoices = {}; // entry.key -> selected paletteIndex for layered preview/apply
@@ -208,12 +585,16 @@ export class GameUI {
       this.cb.onOpenCodex("items");
     });
 
-    // 部位フィルタ
+    // 部位フィルタ＆並び替え
     document.getElementById("slot-filter").addEventListener("click", (e) => {
       const btn = e.target.closest(".filter-btn");
       if (!btn) return;
       this.filterSlot = btn.dataset.slot;
-      document.querySelectorAll(".filter-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll("#slot-filter .filter-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      this.cb.onRefreshCamp();
+    });
+    this.elInvSortSelect?.addEventListener("change", () => {
+      this.sortBy = this.elInvSortSelect.value || "rarity";
       this.cb.onRefreshCamp();
     });
 
@@ -228,25 +609,37 @@ export class GameUI {
       this.cb.onStartBattle(idx);
     });
 
-    // サウンドミュート＆BGM（バトルHUD・設定モーダル）
+    // サウンドミュート＆BGM（バトルHUD・設定モーダル・一時停止モーダル）
     document.getElementById("btn-mute-battle")?.addEventListener("click", () => this.cb.onToggleMute());
     document.getElementById("btn-settings-mute")?.addEventListener("click", () => this.cb.onToggleMute());
     document.getElementById("btn-settings-bgm")?.addEventListener("click", () => this.cb.onToggleBgm());
+    document.getElementById("btn-pause-mute")?.addEventListener("click", () => this.cb.onToggleMute());
+    document.getElementById("btn-pause-bgm")?.addEventListener("click", () => this.cb.onToggleBgm());
 
-    this.elSettingsBgmVol?.addEventListener("input", (e) => {
-      const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-      if (this.elSettingsBgmVolVal) this.elSettingsBgmVolVal.textContent = `${pct}%`;
-      this.cb.onChangeBgmVolume?.(pct / 100);
-    });
-    this.elSettingsSeVol?.addEventListener("input", (e) => {
-      const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-      if (this.elSettingsSeVolVal) this.elSettingsSeVolVal.textContent = `${pct}%`;
-      this.cb.onChangeSeVolume?.(pct / 100, false);
-    });
-    this.elSettingsSeVol?.addEventListener("change", (e) => {
-      const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
-      this.cb.onChangeSeVolume?.(pct / 100, true);
-    });
+    const bindVolSlider = (el, onInput, onChange) => {
+      el?.addEventListener("input", (e) => {
+        const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+        onInput(pct);
+      });
+      if (onChange) {
+        el?.addEventListener("change", (e) => {
+          const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+          onChange(pct);
+        });
+      }
+    };
+    bindVolSlider(this.elSettingsBgmVol, (pct) => this.cb.onChangeBgmVolume?.(pct / 100));
+    bindVolSlider(this.elPauseBgmVol, (pct) => this.cb.onChangeBgmVolume?.(pct / 100));
+    bindVolSlider(
+      this.elSettingsSeVol,
+      (pct) => this.cb.onChangeSeVolume?.(pct / 100, false),
+      (pct) => this.cb.onChangeSeVolume?.(pct / 100, true)
+    );
+    bindVolSlider(
+      this.elPauseSeVol,
+      (pct) => this.cb.onChangeSeVolume?.(pct / 100, false),
+      (pct) => this.cb.onChangeSeVolume?.(pct / 100, true)
+    );
 
     // 設定モーダル
     document.getElementById("btn-open-settings")?.addEventListener("click", () => {
@@ -258,6 +651,40 @@ export class GameUI {
     this.settingsModal?.addEventListener("click", (e) => {
       if (e.target === this.settingsModal) {
         this.closeSettingsModal();
+      }
+    });
+    document.getElementById("btn-back-to-title")?.addEventListener("click", () => {
+      this.closeSettingsModal();
+      this.cb.onBackToTitle?.();
+    });
+
+    // 拠点ショップモーダル
+    this.elShopBtn?.addEventListener("click", () => {
+      this.cb.onOpenShop?.();
+    });
+    document.getElementById("btn-close-shop")?.addEventListener("click", () => {
+      this.closeShopModal();
+    });
+    this.shopModal?.addEventListener("click", (e) => {
+      if (e.target === this.shopModal) {
+        this.closeShopModal();
+      }
+    });
+
+    // ショップ開封演出スキップ・閉じる
+    this.elGachaSkipBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.skipShopGacha();
+    });
+    this.elGachaRevealPhase?.addEventListener("click", (e) => {
+      e.stopPropagation();
+    });
+    this.shopGachaOverlay?.addEventListener("click", (e) => {
+      if (!this._gachaState) return;
+      if (this._gachaState.phase === "playing") {
+        this.skipShopGacha();
+      } else if (e.target === this.shopGachaOverlay) {
+        this.closeShopGacha();
       }
     });
 
@@ -332,7 +759,12 @@ export class GameUI {
     // 図鑑＆実績モーダル
     document.getElementById("btn-open-codex")?.addEventListener("click", () => this.cb.onOpenCodex());
     document.getElementById("btn-close-codex")?.addEventListener("click", () => {
-      this.codexModal.classList.add("hidden");
+      this.closeCodexModal();
+    });
+    this.codexModal?.addEventListener("click", (e) => {
+      if (e.target === this.codexModal) {
+        this.closeCodexModal();
+      }
     });
     document.querySelectorAll("[data-codex-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -355,7 +787,8 @@ export class GameUI {
 
     // 不要装備の一括売却
     document.getElementById("btn-bulk-sell")?.addEventListener("click", () => {
-      this.cb.onBulkSell();
+      const maxRarity = this.elBulkSellRarity?.value || "uncommon";
+      this.cb.onBulkSell(maxRarity);
     });
 
     // デバッグモード（全衣装試着）
@@ -380,8 +813,30 @@ export class GameUI {
 
     // バトルから帰還
     document.getElementById("btn-retreat").addEventListener("click", () => {
-      if (confirm("バトルを中断して拠点へ戻りますか？（獲得したゴールドと宝箱は持ち帰れます）")) {
-        this.cb.onRetreatBattle();
+      if (this.cb.onRequestRetreat) {
+        this.cb.onRequestRetreat();
+      } else {
+        this.openRetreatModal();
+      }
+    });
+    document.getElementById("btn-retreat-cancel")?.addEventListener("click", () => {
+      if (this.cb.onCancelRetreat) {
+        this.cb.onCancelRetreat();
+      } else {
+        this.closeRetreatModal();
+      }
+    });
+    document.getElementById("btn-retreat-confirm")?.addEventListener("click", () => {
+      this.closeRetreatModal();
+      this.cb.onRetreatBattle();
+    });
+    this.retreatModal?.addEventListener("click", (e) => {
+      if (e.target === this.retreatModal) {
+        if (this.cb.onCancelRetreat) {
+          this.cb.onCancelRetreat();
+        } else {
+          this.closeRetreatModal();
+        }
       }
     });
 
@@ -400,28 +855,46 @@ export class GameUI {
   setMuteUI(muted) {
     const battleBtn = document.getElementById("btn-mute-battle");
     if (battleBtn) battleBtn.textContent = muted ? "🔇" : "🔊";
-    const settingsBtn = document.getElementById("btn-settings-mute");
-    if (settingsBtn) {
-      settingsBtn.textContent = muted ? "🔇 OFF" : "🔊 ON";
-      settingsBtn.classList.toggle("primary", !muted);
+    for (const id of ["btn-settings-mute", "btn-pause-mute"]) {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.textContent = muted ? "🔇 OFF" : "🔊 ON";
+        btn.classList.toggle("primary", !muted);
+      }
     }
   }
 
   setBgmUI(enabled) {
-    const settingsBtn = document.getElementById("btn-settings-bgm");
-    if (settingsBtn) {
-      settingsBtn.textContent = enabled ? "🎵 BGM ON" : "🎵 BGM OFF";
-      settingsBtn.classList.toggle("primary", enabled);
+    for (const id of ["btn-settings-bgm", "btn-pause-bgm"]) {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.textContent = enabled ? "🎵 BGM ON" : "🎵 BGM OFF";
+        btn.classList.toggle("primary", enabled);
+      }
     }
   }
 
   setVolumeUI(bgmVolume, seVolume) {
     const bgmPct = Math.round(Math.max(0, Math.min(1, Number(bgmVolume ?? 1))) * 100);
     const sePct = Math.round(Math.max(0, Math.min(1, Number(seVolume ?? 1))) * 100);
-    if (this.elSettingsBgmVol) this.elSettingsBgmVol.value = String(bgmPct);
-    if (this.elSettingsBgmVolVal) this.elSettingsBgmVolVal.textContent = `${bgmPct}%`;
-    if (this.elSettingsSeVol) this.elSettingsSeVol.value = String(sePct);
-    if (this.elSettingsSeVolVal) this.elSettingsSeVolVal.textContent = `${sePct}%`;
+    for (const el of [this.elSettingsBgmVol, this.elPauseBgmVol]) {
+      if (el) el.value = String(bgmPct);
+    }
+    for (const el of [this.elSettingsBgmVolVal, this.elPauseBgmVolVal]) {
+      if (el) el.textContent = `${bgmPct}%`;
+    }
+    for (const el of [this.elSettingsSeVol, this.elPauseSeVol]) {
+      if (el) el.value = String(sePct);
+    }
+    for (const el of [this.elSettingsSeVolVal, this.elPauseSeVolVal]) {
+      if (el) el.textContent = `${sePct}%`;
+    }
+  }
+
+  setAppVersion(version) {
+    if (this.elSettingsVersionTag) {
+      this.elSettingsVersionTag.textContent = `CLOZET MAIDEN ${version}`;
+    }
   }
 
   openSettingsModal(exportJson) {
@@ -439,6 +912,197 @@ export class GameUI {
 
   isSettingsModalOpen() {
     return Boolean(this.settingsModal && !this.settingsModal.classList.contains("hidden"));
+  }
+
+  closeShopModal() {
+    this.closeShopGacha();
+    this.shopModal?.classList.add("hidden");
+  }
+
+  isShopModalOpen() {
+    return Boolean(this.shopModal && !this.shopModal.classList.contains("hidden"));
+  }
+
+  isShopGachaOpen() {
+    return Boolean(this.shopGachaOverlay && !this.shopGachaOverlay.classList.contains("hidden"));
+  }
+
+  isShopGachaPlaying() {
+    return Boolean(this.isShopGachaOpen() && this._gachaState?.phase === "playing");
+  }
+
+  clearShopGachaTimers() {
+    for (const id of this._gachaTimers) clearTimeout(id);
+    this._gachaTimers = [];
+  }
+
+  playShopGachaReveal(state, box, result, onRevealSound) {
+    if (!this.shopGachaOverlay || !this.elGachaStage || !result?.item) return;
+    this.clearShopGachaTimers();
+
+    const rar = RARITIES[result.item.rarity] || RARITIES.common;
+    this._gachaState = { phase: "playing", box, result, state, onRevealSound };
+
+    this.elGachaStage.style.setProperty("--gacha-color", rar.colorHex);
+    this.shopGachaOverlay.classList.remove("hidden", "is-revealed");
+    this.elGachaStage.classList.remove("is-charging", "is-burst", "is-revealed");
+    this.elGachaBoxPhase?.classList.remove("hidden");
+    this.elGachaRevealPhase?.classList.add("hidden");
+    this.elGachaSkipBtn?.classList.remove("hidden");
+
+    if (this.elGachaBoxIcon) this.elGachaBoxIcon.textContent = box?.icon || "🎁";
+    if (this.elGachaBoxLabel) this.elGachaBoxLabel.textContent = `${box?.name || "装備ボックス"} を開封中...`;
+
+    // パーティクル生成
+    if (this.elGachaSparks) {
+      const sparkCount = result.item.rarity === "legendary" ? 20 : result.item.rarity === "epic" ? 16 : 12;
+      let html = "";
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = (i / sparkCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+        const dist = 90 + Math.random() * 95;
+        const sx = Math.round(Math.cos(ang) * dist);
+        const sy = Math.round(Math.sin(ang) * dist);
+        html += `<span class="gacha-spark" style="--sx:${sx}px;--sy:${sy}px;"></span>`;
+      }
+      this.elGachaSparks.innerHTML = html;
+    }
+
+    // CSSアニメーションを確実に先頭から再生させる
+    void this.elGachaStage.offsetWidth;
+    this.elGachaStage.classList.add("is-charging");
+
+    const burstTimer = setTimeout(() => {
+      if (!this._gachaState || this._gachaState.phase !== "playing") return;
+      this.elGachaStage.classList.add("is-burst");
+      this._gachaState.onRevealSound?.(result.item.rarity);
+    }, 900);
+
+    const revealTimer = setTimeout(() => {
+      this.finishShopGachaReveal(false);
+    }, 1180);
+
+    this._gachaTimers.push(burstTimer, revealTimer);
+  }
+
+  skipShopGacha() {
+    if (!this._gachaState || this._gachaState.phase !== "playing") return;
+    this.finishShopGachaReveal(true);
+  }
+
+  finishShopGachaReveal(wasSkipped = false) {
+    if (!this._gachaState || this._gachaState.phase === "revealed") return;
+    this.clearShopGachaTimers();
+    this._gachaState.phase = "revealed";
+    if (wasSkipped) {
+      this._gachaState.onRevealSound?.(this._gachaState.result.item.rarity);
+    }
+    this.shopGachaOverlay?.classList.add("is-revealed");
+    this.elGachaStage?.classList.remove("is-charging");
+    this.elGachaStage?.classList.add("is-revealed");
+    this.elGachaBoxPhase?.classList.add("hidden");
+    this.elGachaSkipBtn?.classList.add("hidden");
+    this.elGachaRevealPhase?.classList.remove("hidden");
+    this.renderShopGachaRevealCard(this._gachaState.state);
+  }
+
+  renderShopGachaRevealCard(state) {
+    if (!this._gachaState || !this.elGachaRevealPhase) return;
+    this._gachaState.state = state;
+    const { box, result } = this._gachaState;
+    const liveItem = (state.inventory || []).find((i) => i.id === result.item.id);
+    const item = liveItem || result.item;
+    const isSold = !liveItem;
+    const isEquipped = Boolean(liveItem && state.equipped?.[liveItem.slot] === liveItem.id);
+    const rar = RARITIES[item.rarity] || RARITIES.common;
+    const eff = getEffectiveItemStats(item);
+    const statLine =
+      item.slot === "weapon"
+        ? `${WEAPON_TYPES[item.weaponType]?.name || ""} / 攻撃力 ${eff.atk} / クリ率 ${Math.round((eff.critRate || 0) * 100)}%`
+        : Object.entries(eff)
+            .map(([k, v]) => `${STAT_META[k]?.label || k} ${STAT_META[k]?.fmt(v) || v}`)
+            .join(" / ");
+    const opsHtml =
+      item.randomOps && item.randomOps.length > 0
+        ? `<div class="gacha-reveal-ops">${item.randomOps.map((op) => `<div>✦ ${formatRandomOp(op)}</div>`).join("")}</div>`
+        : "";
+    const iconUrl = getItemIconDataUrl(item);
+    const sellPrice = getSellPrice(item);
+    const canBuyAgain = Boolean(box && state.gold >= box.price);
+
+    this.elGachaRevealPhase.innerHTML = `
+      <div class="gacha-reveal-badges">
+        <span class="gacha-rarity-pill">${SLOT_LABELS[item.slot]} / ${rar.label} (${rar.jp})</span>
+        ${result.isNew ? `<span class="gacha-new-pill">✨ NEW 図鑑登録！</span>` : ""}
+      </div>
+      ${iconUrl ? `<div class="gacha-reveal-thumb"><img src="${iconUrl}" alt="${item.name}" /></div>` : ""}
+      <h3 class="gacha-reveal-name text-${item.rarity}">${item.locked ? "🔒 " : ""}${item.name}</h3>
+      <div class="gacha-reveal-stats">${statLine}</div>
+      ${opsHtml}
+      <div class="gacha-reveal-actions">
+        ${
+          isSold
+            ? `<span class="codex-owned-tag">売却済（所持: ${state.gold.toLocaleString()} G）</span>`
+            : `
+              <button class="pixel-btn small ${isEquipped ? "" : "primary"}" id="btn-gacha-equip" ${isEquipped ? "disabled" : ""}>${isEquipped ? "装備中" : "👗 装備する"}</button>
+              <button class="pixel-btn small" id="btn-gacha-lock">${item.locked ? "🔓 解除" : "🔒 ロック"}</button>
+              <button class="pixel-btn small danger" id="btn-gacha-sell" ${isEquipped || item.locked ? "disabled" : ""}>🪙 売却 +${sellPrice}G</button>
+            `
+        }
+      </div>
+      <div class="gacha-reveal-footer">
+        ${
+          box
+            ? `<button class="pixel-btn small ${canBuyAgain ? "gold" : ""}" id="btn-gacha-again" ${canBuyAgain ? "" : "disabled"}>🔄 もう1回引く（${box.price} G）</button>`
+            : ""
+        }
+        <button class="pixel-btn small" id="btn-gacha-close">✕ 閉じる（所持 ${state.gold.toLocaleString()} G）</button>
+      </div>
+    `;
+
+    document.getElementById("btn-gacha-equip")?.addEventListener("click", () => {
+      this.cb.onShopEquipItem?.(item.id);
+    });
+    document.getElementById("btn-gacha-lock")?.addEventListener("click", () => {
+      this.cb.onShopToggleLockItem?.(item.id);
+    });
+    document.getElementById("btn-gacha-sell")?.addEventListener("click", () => {
+      this.cb.onShopSellItem?.(item.id);
+    });
+    document.getElementById("btn-gacha-again")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (box) this.cb.onBuyShopBox?.(box.id);
+    });
+    document.getElementById("btn-gacha-close")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.closeShopGacha();
+    });
+  }
+
+  refreshShopGachaResult(state) {
+    if (this.isShopGachaOpen() && this._gachaState?.phase === "revealed") {
+      this.renderShopGachaRevealCard(state);
+    }
+  }
+
+  closeShopGacha() {
+    this.clearShopGachaTimers();
+    this._gachaState = null;
+    this.shopGachaOverlay?.classList.add("hidden");
+    this.shopGachaOverlay?.classList.remove("is-revealed");
+    this.elGachaStage?.classList.remove("is-charging", "is-burst", "is-revealed");
+  }
+
+  closeCodexModal() {
+    this.codexModal?.classList.add("hidden");
+  }
+
+  isCodexModalOpen() {
+    return Boolean(this.codexModal && !this.codexModal.classList.contains("hidden"));
+  }
+
+  triggerChoiceByIndex(idx) {
+    const fn = this._choiceTriggers?.[idx];
+    if (typeof fn === "function") fn();
   }
 
   setSettingsStatus(message, type = "info") {
@@ -500,7 +1164,20 @@ export class GameUI {
     this.levelupModal.classList.toggle("hidden", mode !== "LEVELUP");
     this.elementModal.classList.toggle("hidden", mode !== "ELEMENT_UP");
     this.pauseModal.classList.toggle("hidden", mode !== "PAUSED");
+    this.retreatModal?.classList.add("hidden");
     this.resultModal.classList.toggle("hidden", mode !== "RESULT");
+  }
+
+  openRetreatModal() {
+    this.retreatModal?.classList.remove("hidden");
+  }
+
+  closeRetreatModal() {
+    this.retreatModal?.classList.add("hidden");
+  }
+
+  isRetreatModalOpen() {
+    return Boolean(this.retreatModal && !this.retreatModal.classList.contains("hidden"));
   }
 
   // ==================== 拠点（CAMP）描画 ====================
@@ -509,7 +1186,8 @@ export class GameUI {
     this.debugActive = isDebug;
     this.elCampGold.textContent = state.gold.toLocaleString();
     this.elInvCount.textContent = state.inventory.length;
-    this.elBulkSellBtn?.classList.toggle("hidden", isDebug);
+    this.elBulkSellGroup?.classList.toggle("hidden", isDebug);
+    this.elShopBtn?.classList.toggle("hidden", isDebug);
 
     // 実績未受取バッジ
     const claimableCount = ACHIEVEMENTS.filter(
@@ -617,8 +1295,9 @@ export class GameUI {
       this.elEquippedSlots.appendChild(card);
     }
 
-    // 3. 合算ステータス＆武器特徴
-    const stats = calculateEquipmentStats(equippedItems);
+    // 3. 合算ステータス＆武器特徴（シリーズセット効果＋有効な実績パッシブ込み）
+    const activePassives = getActiveAchievementPassives(state);
+    const stats = calculateEquipmentStats(equippedItems, activePassives);
     this.elCampStats.innerHTML = `
       <div class="stat-row"><span>最大HP</span><span class="stat-val">${stats.maxHp}</span></div>
       <div class="stat-row"><span>攻撃力</span><span class="stat-val">${stats.atk}</span></div>
@@ -631,21 +1310,66 @@ export class GameUI {
     `;
 
     const wt = stats.weaponType;
+    const wFx = getWeaponUniqueEffect(equippedItems.weapon);
     this.elWeaponInfo.innerHTML = `
       <strong>武器タイプ: ${wt.name}</strong>（リーチ ${stats.reach}px / 間隔 ${stats.attackInterval}s）<br/>
-      ${wt.desc}
+      ${wt.desc}${wFx ? `<br/><span style="color:#fde047;">✦ 固有効果: ${wFx.icon} ${wFx.name} — ${wFx.desc}</span>` : ""}
     `;
+
+    // 3.5 発動中のシリーズセット効果＆実績パッシブ
+    if (this.elCampSetBonuses) {
+      const activeSeries = stats.activeSeries || [];
+      const rowsHtml = [];
+      for (const { series, count, totalParts, unlockedBonuses } of activeSeries) {
+        rowsHtml.push(`
+          <div class="set-bonus-row">
+            <div class="set-bonus-title">✨ ${series.name}（${count}/${totalParts}）</div>
+            ${unlockedBonuses
+              .map((b) => `<div class="set-bonus-effect">[${b.count}部位] ${b.label}</div>`)
+              .join("")}
+          </div>
+        `);
+      }
+      if (activePassives.length > 0) {
+        rowsHtml.push(`
+          <div class="set-bonus-row is-ach-passive">
+            <div class="set-bonus-title">🏆 実績パッシブ（${activePassives.length}個有効）</div>
+            <div class="set-bonus-effect">${activePassives.map((a) => a.passive.label).join(" / ")}</div>
+          </div>
+        `);
+      }
+      if (rowsHtml.length === 0) {
+        this.elCampSetBonuses.classList.add("hidden");
+        this.elCampSetBonuses.innerHTML = "";
+      } else {
+        this.elCampSetBonuses.classList.remove("hidden");
+        this.elCampSetBonuses.innerHTML = rowsHtml.join("");
+      }
+    }
 
     // 4. インベントリ一覧
     const equippedIdSet = new Set(Object.values(state.equipped));
+    const order = ["legendary", "epic", "rare", "uncommon", "common"];
+    const indexMap = new Map(state.inventory.map((it, idx) => [it.id, idx]));
     const filtered = state.inventory
       .filter((it) => this.filterSlot === "all" || it.slot === this.filterSlot)
       .sort((a, b) => {
         const ae = equippedIdSet.has(a.id) ? 1 : 0;
         const be = equippedIdSet.has(b.id) ? 1 : 0;
         if (ae !== be) return be - ae;
-        const order = ["legendary", "epic", "rare", "uncommon", "common"];
-        return order.indexOf(a.rarity) - order.indexOf(b.rarity);
+        if (this.sortBy === "newest") {
+          return (indexMap.get(b.id) || 0) - (indexMap.get(a.id) || 0);
+        }
+        if (this.sortBy === "power") {
+          return getItemPowerScore(b) - getItemPowerScore(a);
+        }
+        if (this.sortBy === "level") {
+          const lvDiff = (b.level || 0) - (a.level || 0);
+          if (lvDiff !== 0) return lvDiff;
+        }
+        const rarDiff = order.indexOf(a.rarity) - order.indexOf(b.rarity);
+        if (rarDiff !== 0) return rarDiff;
+        return getItemPowerScore(b) - getItemPowerScore(a);
       });
 
     this.elInvList.innerHTML = "";
@@ -736,10 +1460,12 @@ export class GameUI {
     let weaponExtraHtml = "";
     if (item.slot === "weapon" && item.weaponType) {
       const wt = WEAPON_TYPES[item.weaponType];
+      const wFx = getWeaponUniqueEffect(item);
       weaponExtraHtml = `
         <div class="stat-row"><span>武器種</span><span>${wt.name}</span></div>
         <div class="stat-row"><span>リーチ</span><span>${wt.reach}px</span></div>
         <div class="stat-row"><span>基本間隔</span><span>${wt.attackInterval}s</span></div>
+        ${wFx ? `<div class="detail-ops" style="margin-top:6px;border-color:#fbbf2466;"><div style="color:#fde047;font-weight:700;">✦ ${wFx.icon} ${wFx.name}</div><div style="font-size:11px;color:#f3e8ff;margin-top:2px;">${wFx.desc}</div></div>` : ""}
       `;
     }
 
@@ -748,6 +1474,28 @@ export class GameUI {
       item.randomOps && item.randomOps.length > 0
         ? `<div class="detail-ops">${item.randomOps.map((op) => `<div>✦ ${formatRandomOp(op)}</div>`).join("")}</div>`
         : "";
+
+    // 所属シリーズ＆セット効果プレビュー
+    let seriesHtml = "";
+    const itemSeries = getItemSeries(item);
+    if (itemSeries) {
+      let eqCount = 0;
+      for (const s of ["head", "body", "arms", "waist", "feet"]) {
+        if (getItemSeries(equippedItems[s])?.id === itemSeries.id) eqCount += 1;
+      }
+      const totalParts = Object.values(itemSeries.parts).filter(Boolean).length;
+      seriesHtml = `
+        <div class="detail-series-box">
+          <div class="detail-series-name">🎀 ${itemSeries.name}セット（${eqCount}/${totalParts}）</div>
+          ${(itemSeries.bonuses || [])
+            .map(
+              (b) =>
+                `<div class="detail-series-line ${eqCount >= b.count ? "is-active" : ""}">${eqCount >= b.count ? "✓ " : ""}[${b.count}部位] ${b.label}</div>`
+            )
+            .join("")}
+        </div>
+      `;
+    }
 
     const canUnequip = isEquipped && item.slot !== "weapon";
 
@@ -761,6 +1509,7 @@ export class GameUI {
         ${statRowsHtml}
       </div>
       ${opsHtml}
+      ${seriesHtml}
       <div class="detail-actions">
         ${
           canUnequip
@@ -805,11 +1554,20 @@ export class GameUI {
   updateStageDesc() {
     const idx = Number(this.elStageSelect.value) || 0;
     const st = STAGES[idx] || STAGES[0];
-    this.elStageDesc.textContent = st.desc;
+    const seriesNames = (st.dropSeries || [])
+      .map((sid) => EQUIPMENT_SERIES.find((s) => s.id === sid)?.name)
+      .filter(Boolean);
+    if (seriesNames.length > 0) {
+      this.elStageDesc.innerHTML = `${st.desc}<br/><span style="color:#fde047;font-size:11px;">🎁 注目ドロップ: ${seriesNames.join(" / ")}</span>`;
+    } else {
+      this.elStageDesc.textContent = st.desc;
+    }
   }
 
   // 拠点の32x40高頭身キャラクター拡大プレビュー描画
-  renderPreview(spriteCache, animTime, weaponType = "sword") {
+  renderPreview(spriteCache, animTime, weaponOrType = "sword") {
+    const weaponType = typeof weaponOrType === "string" ? weaponOrType : weaponOrType?.weaponType || "sword";
+    const hold = getWeaponHoldProfile(weaponOrType);
     const ctx = this.previewCtx;
     const w = this.previewCanvas.width;
     const h = this.previewCanvas.height;
@@ -917,19 +1675,19 @@ export class GameUI {
     ctx.scale(this.previewFacing, 1);
     ctx.drawImage(frame, -drawW / 2, -drawH / 2, drawW, drawH);
 
-    // 武器プレビュー（右手位置に保持、大剣・槍はやや大きめ表示）
+    // 武器プレビュー（右手位置に保持、全15武器個別の持ち位置＆サイズを反映）
     const wSize = 18 * scale;
-    const wScale = weaponType === "greatsword" ? 1.2 : weaponType === "spear" ? 1.15 : 1.0;
+    const drawWSize = wSize * hold.scale;
     ctx.save();
     ctx.imageSmoothingEnabled = spriteCache.usingPng;
     ctx.translate(handX + thrustOffset, handY);
-    ctx.rotate(weaponAngle);
+    ctx.rotate(weaponAngle + (hold.angleOffset || 0));
     ctx.drawImage(
       spriteCache.weaponCanvas,
-      -wSize * 0.24 * wScale,
-      -wSize * 0.76 * wScale,
-      wSize * wScale,
-      wSize * wScale
+      -drawWSize * hold.anchorX,
+      -drawWSize * hold.anchorY,
+      drawWSize,
+      drawWSize
     );
     ctx.restore();
 
@@ -1035,17 +1793,24 @@ export class GameUI {
 
   showLevelUpModal(choices, onSelect) {
     this.elLevelupChoices.innerHTML = "";
-    for (const ch of choices) {
+    this._choiceTriggers = [];
+    choices.forEach((ch, idx) => {
       const card = document.createElement("button");
       card.className = "choice-card";
       card.innerHTML = `
+        <span class="choice-key-hint">${idx + 1}</span>
         <div class="choice-icon">${ch.icon}</div>
         <div class="choice-title">${ch.title}</div>
         <div class="choice-desc">${ch.desc}</div>
       `;
-      card.addEventListener("click", () => onSelect(ch));
+      const pick = () => {
+        this._choiceTriggers = [];
+        onSelect(ch);
+      };
+      this._choiceTriggers.push(pick);
+      card.addEventListener("click", pick);
       this.elLevelupChoices.appendChild(card);
-    }
+    });
     this.showScreen("LEVELUP");
   }
 
@@ -1056,32 +1821,40 @@ export class GameUI {
     if (titleEl && subEl) {
       if (isAllUltimate) {
         titleEl.textContent = "👑 全属性統合・究極覚醒！ 👑";
-        subEl.textContent = "四大元素をすべて極めました！究極の魔法系統を1つ選んでください";
+        subEl.textContent = "四大元素をすべて極めました！究極の魔法系統を1つ選んでください（1〜3キー可）";
       } else {
         titleEl.textContent = "🔮 属性覚醒！ 🔮";
-        subEl.textContent = "武器に付与・強化する属性を1つ選んでください（2属性で合成、4属性で究極覚醒！）";
+        subEl.textContent = "武器に付与・強化する属性を1つ選んでください（2属性で合成、4属性で究極覚醒！ / 1〜3キー可）";
       }
     }
 
     this.elElementChoices.innerHTML = "";
-    for (const ch of choices) {
+    this._choiceTriggers = [];
+    choices.forEach((ch, idx) => {
       const card = document.createElement("button");
       const extraClass = ch.isUltimate ? "ultimate-choice" : ch.isFusion ? "fusion-choice" : "";
       card.className = `choice-card ${extraClass}`;
       card.style.borderColor = ch.isUltimate ? "#fef08a" : ch.isFusion ? "#fde047" : ch.def.color;
       card.innerHTML = `
+        <span class="choice-key-hint">${idx + 1}</span>
         <div class="choice-badge">${ch.badge}</div>
         <div class="choice-icon">${ch.def.icon}</div>
         <div class="choice-title" style="color:${ch.def.color}">${ch.title}</div>
         <div class="choice-desc">${ch.desc}</div>
       `;
-      card.addEventListener("click", () => onSelect(ch));
+      const pick = () => {
+        this._choiceTriggers = [];
+        onSelect(ch);
+      };
+      this._choiceTriggers.push(pick);
+      card.addEventListener("click", pick);
       this.elElementChoices.appendChild(card);
-    }
+    });
     this.showScreen("ELEMENT_UP");
   }
 
-  showResultModal({ cleared, elapsedTime, kills, gold, loot }) {
+  showResultModal({ cleared, elapsedTime, kills, gold, loot, state = null, canManageLoot = false }) {
+    this._lastResultPayload = { cleared, elapsedTime, kills, gold, loot, canManageLoot };
     this.elResultTitle.textContent = cleared ? "🎉 STAGE CLEAR! 🎉" : "💫 帰還しました";
     this.elResultSubtitle.textContent = cleared
       ? "ボスを撃破しました！戦利品を持って拠点へ帰りましょう！"
@@ -1096,23 +1869,177 @@ export class GameUI {
       <div class="result-stat-box"><div class="result-stat-label">獲得ゴールド</div><div class="result-stat-val">+${gold} G</div></div>
     `;
 
-    if (loot.length === 0) {
+    this.renderResultLootList(loot, state, canManageLoot);
+    this.showScreen("RESULT");
+  }
+
+  renderResultLootList(loot, state, canManageLoot) {
+    if (!loot || loot.length === 0) {
       this.elResultLootList.innerHTML = `<p class="empty-hint">今回は装備ドロップがありませんでした</p>`;
-    } else {
-      this.elResultLootList.innerHTML = loot
-        .map((it) => {
-          const rar = RARITIES[it.rarity];
-          return `
-            <div class="loot-row" style="border-left-color: ${rar.colorHex}">
-              <span class="text-${it.rarity}"><strong>${it.name}</strong>（${SLOT_LABELS[it.slot]}）</span>
-              <span class="text-${it.rarity}">${rar.label}</span>
-            </div>
-          `;
-        })
-        .join("");
+      return;
     }
 
-    this.showScreen("RESULT");
+    const invMap = new Map((state?.inventory || []).map((i) => [i.id, i]));
+    const eqIds = new Set(Object.values(state?.equipped || {}));
+
+    this.elResultLootList.innerHTML = "";
+    for (const rawItem of loot) {
+      const rar = RARITIES[rawItem.rarity];
+      const liveItem = canManageLoot ? invMap.get(rawItem.id) : rawItem;
+      const isSold = canManageLoot && !liveItem;
+      const isEquipped = Boolean(liveItem && eqIds.has(liveItem.id));
+      const isLocked = Boolean(liveItem?.locked);
+      const sellPrice = getSellPrice(liveItem || rawItem);
+
+      const row = document.createElement("div");
+      row.className = `loot-row ${isSold ? "is-sold" : ""}`;
+      row.style.borderLeftColor = rar.colorHex;
+
+      const actionsHtml = !canManageLoot
+        ? `<span class="text-${rawItem.rarity}">${rar.label}</span>`
+        : isSold
+          ? `<span class="codex-owned-tag">売却済</span>`
+          : `
+            <div class="loot-row-actions">
+              <button class="pixel-btn tiny ${isEquipped ? "" : "primary"}" data-res-equip="${rawItem.id}" ${isEquipped ? "disabled" : ""}>${isEquipped ? "装備中" : "👗 装備"}</button>
+              <button class="pixel-btn tiny" data-res-lock="${rawItem.id}">${isLocked ? "🔓" : "🔒"}</button>
+              <button class="pixel-btn tiny danger" data-res-sell="${rawItem.id}" ${isEquipped || isLocked ? "disabled" : ""}>🪙 +${sellPrice}G</button>
+            </div>
+          `;
+
+      row.innerHTML = `
+        <div class="loot-row-main">
+          <span class="text-${rawItem.rarity}"><strong>${isLocked ? "🔒 " : ""}${rawItem.name}</strong>（${SLOT_LABELS[rawItem.slot]} / ${rar.label}）</span>
+        </div>
+        ${actionsHtml}
+      `;
+
+      row.querySelector("[data-res-equip]")?.addEventListener("click", () => {
+        this.cb.onResultEquipItem?.(rawItem.id);
+      });
+      row.querySelector("[data-res-lock]")?.addEventListener("click", () => {
+        this.cb.onResultToggleLockItem?.(rawItem.id);
+      });
+      row.querySelector("[data-res-sell]")?.addEventListener("click", () => {
+        this.cb.onResultSellItem?.(rawItem.id);
+      });
+
+      this.elResultLootList.appendChild(row);
+    }
+  }
+
+  refreshResultLootList(state) {
+    if (!this._lastResultPayload) return;
+    this.renderResultLootList(this._lastResultPayload.loot, state, this._lastResultPayload.canManageLoot);
+  }
+
+  // ==================== 拠点ショップモーダル ====================
+  renderShopModal(state, opts = {}) {
+    if (!this.shopModal) return;
+    if ("lastResult" in opts) {
+      this._lastShopResult = opts.lastResult;
+    }
+    this.shopModal.classList.remove("hidden");
+    if (this.elShopGold) this.elShopGold.textContent = state.gold.toLocaleString();
+
+    const maxStage = STAGES[Math.min(STAGES.length - 1, state.unlockedStageIndex || 0)] || STAGES[0];
+    if (this.elShopSubtitle) {
+      this.elShopSubtitle.textContent = `解放済み最高ステージ（${maxStage.shortName}）相当の装備が排出されます`;
+    }
+
+    // 図鑑未登録の防具数をカウント
+    const catalog = getItemCodexCatalog();
+    const discovered = new Set(state.discoveredItems || []);
+    for (const it of state.inventory || []) discovered.add(getItemCodexKey(it));
+    let unownedArmorCount = 0;
+    for (const slot of ["head", "body", "arms", "waist", "feet"]) {
+      for (const entry of catalog[slot] || []) {
+        if (!discovered.has(entry.key)) unownedArmorCount += 1;
+      }
+    }
+
+    if (this.elShopBoxList) {
+      this.elShopBoxList.innerHTML = "";
+      for (const box of SHOP_BOXES) {
+        const canAfford = state.gold >= box.price;
+        const card = document.createElement("div");
+        card.className = `shop-box-card ${box.id === "premium" ? "is-premium" : box.id === "wardrobe" ? "is-wardrobe" : ""}`;
+        const metaHtml = box.unownedPriority
+          ? `<div class="shop-box-meta">${unownedArmorCount > 0 ? `未登録防具 残り ${unownedArmorCount} 種` : "全防具コンプ済！（Rare以上確定）"}</div>`
+          : "";
+        card.innerHTML = `
+          <div class="shop-box-icon">${box.icon}</div>
+          <div class="shop-box-name">${box.name}</div>
+          <div class="shop-box-desc">${box.desc}</div>
+          ${metaHtml}
+          <button class="pixel-btn small ${canAfford ? "gold" : ""}" data-shop-buy="${box.id}" ${canAfford ? "" : "disabled"}>
+            🪙 ${box.price} G で購入
+          </button>
+        `;
+        card.querySelector("[data-shop-buy]")?.addEventListener("click", () => {
+          this.cb.onBuyShopBox?.(box.id);
+        });
+        this.elShopBoxList.appendChild(card);
+      }
+    }
+
+    // 排出結果エリア
+    if (this.elShopResultArea) {
+      const res = this._lastShopResult;
+      if (!res || !res.item) {
+        this.elShopResultArea.classList.add("hidden");
+        this.elShopResultArea.innerHTML = "";
+      } else {
+        const liveItem = (state.inventory || []).find((i) => i.id === res.item.id);
+        const item = liveItem || res.item;
+        const isSold = !liveItem;
+        const isEquipped = Boolean(liveItem && state.equipped?.[liveItem.slot] === liveItem.id);
+        const rar = RARITIES[item.rarity];
+        const eff = getEffectiveItemStats(item);
+        const subText =
+          item.slot === "weapon"
+            ? `${WEAPON_TYPES[item.weaponType]?.name || ""} / ATK ${eff.atk}`
+            : Object.entries(eff)
+                .map(([k, v]) => `${STAT_META[k]?.label || k} ${STAT_META[k]?.fmt(v) || v}`)
+                .join(" / ");
+        const opsText = (item.randomOps || []).map((op) => `✦ ${formatRandomOp(op)}`).join(" / ");
+        const iconUrl = getItemIconDataUrl(item);
+        const sellPrice = getSellPrice(item);
+
+        this.elShopResultArea.classList.remove("hidden");
+        this.elShopResultArea.style.borderColor = rar.colorHex;
+        this.elShopResultArea.innerHTML = `
+          <div class="shop-result-item">
+            ${iconUrl ? `<div class="item-card-thumb"><img src="${iconUrl}" alt="${item.name}" /></div>` : ""}
+            <div class="shop-result-info">
+              <div class="shop-result-badge">${res.isNew ? "✨ NEW 図鑑登録！" : "🎁 獲得装備"}（${SLOT_LABELS[item.slot]} / ${rar.label}）</div>
+              <div class="detail-name text-${item.rarity}" style="font-size:14px;">${item.locked ? "🔒 " : ""}${item.name}</div>
+              <div class="item-card-sub">${subText}${opsText ? ` / ${opsText}` : ""}</div>
+            </div>
+          </div>
+          <div class="shop-result-actions">
+            ${
+              isSold
+                ? `<span class="codex-owned-tag">売却済</span>`
+                : `
+                  <button class="pixel-btn small ${isEquipped ? "" : "primary"}" id="btn-shop-res-equip" ${isEquipped ? "disabled" : ""}>${isEquipped ? "装備中" : "👗 装備する"}</button>
+                  <button class="pixel-btn small" id="btn-shop-res-lock">${item.locked ? "🔓 解除" : "🔒 ロック"}</button>
+                  <button class="pixel-btn small danger" id="btn-shop-res-sell" ${isEquipped || item.locked ? "disabled" : ""}>🪙 売却 +${sellPrice}G</button>
+                `
+            }
+          </div>
+        `;
+        document.getElementById("btn-shop-res-equip")?.addEventListener("click", () => {
+          this.cb.onShopEquipItem?.(item.id);
+        });
+        document.getElementById("btn-shop-res-lock")?.addEventListener("click", () => {
+          this.cb.onShopToggleLockItem?.(item.id);
+        });
+        document.getElementById("btn-shop-res-sell")?.addEventListener("click", () => {
+          this.cb.onShopSellItem?.(item.id);
+        });
+      }
+    }
   }
 
   // 一時停止モーダル描画
@@ -1248,7 +2175,8 @@ export class GameUI {
             if (unlocked) {
               if (entry.slot === "weapon" && entry.weaponType) {
                 const wt = WEAPON_TYPES[entry.weaponType];
-                statsText = `${wt.name} / 基本ATK ${wt.baseAtk} / リーチ ${wt.reach}px`;
+                const wFx = getWeaponUniqueEffect(entry);
+                statsText = `${wt.name} / 基本ATK ${wt.baseAtk} / リーチ ${wt.reach}px${wFx ? `<br/><span style="color:#fde047;">✦ ${wFx.icon} ${wFx.name}: ${wFx.desc}</span>` : ""}`;
               } else {
                 statsText = Object.entries(entry.baseStats || {})
                   .map(([k, v]) => `${STAT_META[k]?.label || k} ${STAT_META[k]?.fmt(v) || v}`)
@@ -1329,12 +2257,18 @@ export class GameUI {
         pctx.clearRect(0, 0, previewCvs.width, previewCvs.height);
         pctx.imageSmoothingEnabled = false;
         pctx.drawImage(spriteCache.frames.idle0, 0, 0, 128, 160);
-        // 右手付近に武器プレビューも重ねる
+        // 右手付近に武器プレビューも重ねる（武器個別持ち位置プロファイル反映）
+        const curWeaponKey =
+          (layered.weapon && typeof layered.weapon === "object" && layered.weapon.key) ||
+          (state.equipped?.weapon ? getItemCodexKey(state.inventory?.find((i) => i.id === state.equipped.weapon) || { slot: "weapon", name: "" }) : null);
+        const curWeaponEntry = (catalog.weapon || []).find((e) => e.key === curWeaponKey);
+        const hold = getWeaponHoldProfile(curWeaponEntry || "sword");
         pctx.save();
         pctx.imageSmoothingEnabled = spriteCache.usingPng;
         pctx.translate(92, 106);
-        pctx.rotate(0.22);
-        pctx.drawImage(spriteCache.weaponCanvas, -14, -44, 58, 58);
+        pctx.rotate(0.22 + (hold.angleOffset || 0));
+        const cwSize = 58 * hold.scale;
+        pctx.drawImage(spriteCache.weaponCanvas, -cwSize * hold.anchorX, -cwSize * hold.anchorY, cwSize, cwSize);
         pctx.restore();
       }
 
@@ -1376,29 +2310,111 @@ export class GameUI {
       });
     } else {
       const claimed = new Set(state.claimedAchievements || []);
+      const disabledPassives = new Set(state.disabledAchievementPassives || []);
+      const unlockedList = ACHIEVEMENTS.filter((a) => isAchievementUnlocked(a, state));
+      const claimableList = unlockedList.filter((a) => !claimed.has(a.id));
+      const enabledCount = unlockedList.filter((a) => !disabledPassives.has(a.id)).length;
+
       this.elCodexBody.innerHTML = "";
-      for (const ach of ACHIEVEMENTS) {
-        const ok = ach.check(state);
+
+      const summaryBar = document.createElement("div");
+      summaryBar.className = "ach-summary-bar";
+      summaryBar.innerHTML = `
+        <div class="ach-summary-text">
+          🏆 解除済み: <strong>${unlockedList.length} / ${ACHIEVEMENTS.length}</strong>
+          <span class="ach-summary-sep">｜</span>
+          パッシブ有効: <strong>${enabledCount} / ${unlockedList.length}</strong>
+        </div>
+        <div class="ach-summary-actions">
+          <button class="pixel-btn tiny primary" id="btn-ach-all-on" ${unlockedList.length === 0 || enabledCount === unlockedList.length ? "disabled" : ""}>すべてON</button>
+          <button class="pixel-btn tiny" id="btn-ach-all-off" ${enabledCount === 0 ? "disabled" : ""}>すべてOFF</button>
+        </div>
+      `;
+      summaryBar.querySelector("#btn-ach-all-on")?.addEventListener("click", () => {
+        this.cb.onSetAllAchievementPassives?.(true);
+      });
+      summaryBar.querySelector("#btn-ach-all-off")?.addEventListener("click", () => {
+        this.cb.onSetAllAchievementPassives?.(false);
+      });
+      this.elCodexBody.appendChild(summaryBar);
+
+      const filterBar = document.createElement("div");
+      filterBar.className = "ach-filter-bar";
+      const filterDefs = [
+        { id: "all", label: `すべて (${ACHIEVEMENTS.length})` },
+        { id: "claimable", label: `未受取 (${claimableList.length})` },
+        { id: "unlocked", label: `解除済 (${unlockedList.length})` },
+        { id: "locked", label: `未解除 (${ACHIEVEMENTS.length - unlockedList.length})` },
+      ];
+      filterBar.innerHTML = filterDefs
+        .map(
+          (f) =>
+            `<button class="filter-btn ${this.achFilter === f.id ? "active" : ""}" data-ach-filter="${f.id}">${f.label}</button>`
+        )
+        .join("");
+      filterBar.querySelectorAll("[data-ach-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.achFilter = btn.dataset.achFilter;
+          this.cb.onRenderCodex?.();
+        });
+      });
+      this.elCodexBody.appendChild(filterBar);
+
+      const visibleAchs = ACHIEVEMENTS.filter((ach) => {
+        const unlocked = isAchievementUnlocked(ach, state);
+        if (this.achFilter === "unlocked") return unlocked;
+        if (this.achFilter === "locked") return !unlocked;
+        if (this.achFilter === "claimable") return unlocked && !claimed.has(ach.id);
+        return true;
+      });
+
+      if (visibleAchs.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "empty-hint";
+        empty.style.padding = "18px 0";
+        empty.textContent = "該当する実績はありません";
+        this.elCodexBody.appendChild(empty);
+      }
+
+      for (const ach of visibleAchs) {
+        const unlocked = isAchievementUnlocked(ach, state);
         const isClaimed = claimed.has(ach.id);
+        const isPassiveEnabled = unlocked && !disabledPassives.has(ach.id);
         const row = document.createElement("div");
-        row.className = `ach-row ${ok ? "done" : ""}`;
+        row.className = `ach-row ${unlocked ? "done" : ""} ${unlocked && !isPassiveEnabled ? "passive-off" : ""}`;
         const progText = ach.progress ? `（${ach.progress(state)}）` : "";
+        const passiveClass = !unlocked ? "is-locked" : isPassiveEnabled ? "is-active" : "is-disabled";
+        const passiveStatusText = !unlocked ? "未解除" : isPassiveEnabled ? "発動中" : "無効中";
+        const passiveHtml = ach.passive
+          ? `<div class="ach-passive-line ${passiveClass}">✦ パッシブ（${passiveStatusText}）: ${ach.passive.label}</div>`
+          : "";
+
+        const rewardHtml = isClaimed
+          ? `<span class="pixel-btn tiny" style="opacity:0.6;pointer-events:none;">受取済</span>`
+          : unlocked
+            ? `<button class="pixel-btn small gold" data-claim="${ach.id}">🎁 +${ach.reward} G</button>`
+            : `<span style="font-size:11px;color:#c8b6d9;">報酬 ${ach.reward}G</span>`;
+
+        const toggleHtml =
+          unlocked && ach.passive
+            ? `<button class="pixel-btn tiny ach-toggle-btn ${isPassiveEnabled ? "primary" : ""}" data-toggle-passive="${ach.id}" title="この実績パッシブの有効・無効を切り替え">${isPassiveEnabled ? "✨ 有効" : "⏸ 無効"}</button>`
+            : "";
+
         row.innerHTML = `
           <div class="ach-info">
-            <div class="ach-title">${isClaimed ? "✅" : ok ? "🏆" : "⬜"} ${ach.title}</div>
+            <div class="ach-title">${isClaimed ? "✅" : unlocked ? "🏆" : "⬜"} ${ach.title}</div>
             <div class="ach-desc">${ach.desc}${progText}</div>
+            ${passiveHtml}
           </div>
-          <div>
-            ${
-              isClaimed
-                ? `<span class="pixel-btn tiny" style="opacity:0.6;pointer-events:none;">受取済</span>`
-                : ok
-                  ? `<button class="pixel-btn small gold" data-claim="${ach.id}">🎁 +${ach.reward} G</button>`
-                  : `<span style="font-size:11px;color:#c8b6d9;">報酬 ${ach.reward}G</span>`
-            }
+          <div class="ach-actions">
+            ${toggleHtml}
+            ${rewardHtml}
           </div>
         `;
         row.querySelector("[data-claim]")?.addEventListener("click", () => this.cb.onClaimAchievement(ach.id));
+        row.querySelector("[data-toggle-passive]")?.addEventListener("click", () => {
+          this.cb.onToggleAchievementPassive?.(ach.id);
+        });
         this.elCodexBody.appendChild(row);
       }
     }

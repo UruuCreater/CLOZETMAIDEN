@@ -3,7 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2c213d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CLOZET MAIDEN" />
   <title>CLOZET MAIDEN - クロゼット・メイデン</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%232c213d'/><text x='8' y='12.5' text-anchor='middle' font-size='11'>✨</text></svg>" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -122,6 +128,7 @@
         <div class="header-actions">
           <div class="gold-display">🪙 <span id="camp-gold">0</span> G</div>
           <button id="btn-debug-wardrobe" class="pixel-btn small debug-btn hidden" title="デバッグモード：全衣装を着せ替え試着（通常セーブは保護されます）">🧪 デバッグ試着</button>
+          <button id="btn-open-shop" class="pixel-btn small primary" title="ゴールドで装備ボックスを購入">🛍️ ショップ</button>
           <button id="btn-open-codex" class="pixel-btn small gold">📖 図鑑・実績 <span id="codex-badge" class="notif-dot hidden">!</span></button>
           <button id="btn-open-settings" class="pixel-btn small" title="サウンド設定・セーブデータのエクスポート/インポート">⚙️ 設定</button>
         </div>
@@ -153,6 +160,9 @@
             <div id="camp-weapon-info" class="weapon-info-bar">
               <!-- 武器リーチ・速度・特徴 -->
             </div>
+            <div id="camp-set-bonuses" class="set-bonuses-box hidden">
+              <!-- 発動中のシリーズセット効果 -->
+            </div>
           </div>
         </section>
 
@@ -161,7 +171,22 @@
           <div class="inventory-header">
             <div class="inventory-title-row">
               <h2 class="panel-title">🎒 装備ボックス (<span id="inv-count">0</span>)</h2>
-              <button id="btn-bulk-sell" class="pixel-btn tiny danger" title="未装備・未ロックのCommon/Uncommonを一括売却">🧹 不要装備を一括売却</button>
+              <div class="inventory-tools">
+                <select id="inv-sort-select" class="pixel-select compact-select" title="並び替え">
+                  <option value="rarity">並び: レアリティ順</option>
+                  <option value="power">並び: 強さ順</option>
+                  <option value="newest">並び: 入手が新しい順</option>
+                  <option value="level">並び: 強化レベル順</option>
+                </select>
+                <div class="bulk-sell-group" id="bulk-sell-group">
+                  <select id="bulk-sell-rarity" class="pixel-select compact-select" title="一括売却の対象レアリティ">
+                    <option value="common">Commonのみ</option>
+                    <option value="uncommon" selected>Uncommon以下</option>
+                    <option value="rare">Rare以下</option>
+                  </select>
+                  <button id="btn-bulk-sell" class="pixel-btn tiny danger" title="選択レアリティ以下の未装備・未ロック装備を一括売却">🧹 一括売却</button>
+                </div>
+              </div>
             </div>
             <div class="slot-filter" id="slot-filter">
               <button class="filter-btn active" data-slot="all">すべて</button>
@@ -247,9 +272,47 @@
         <div id="pause-stats" class="stats-grid pause-stats-box"></div>
         <h3 class="panel-subtitle" style="margin-top:10px;">🔮 発動中の属性</h3>
         <div id="pause-elements" class="pause-elements-list"></div>
+        <div class="pause-sound-box">
+          <div class="pause-sound-head">
+            <h3 class="panel-subtitle" style="margin:0;">🔊 サウンド調整</h3>
+            <div class="pause-sound-btns">
+              <button id="btn-pause-bgm" class="pixel-btn tiny">🎵 BGM ON</button>
+              <button id="btn-pause-mute" class="pixel-btn tiny">🔊 ON</button>
+            </div>
+          </div>
+          <div class="pause-sliders-grid">
+            <div class="pause-slider-item">
+              <div class="settings-slider-head">
+                <label for="range-pause-bgm-vol" class="pause-slider-label">BGM音量</label>
+                <span id="val-pause-bgm-vol" class="settings-slider-val">100%</span>
+              </div>
+              <input id="range-pause-bgm-vol" class="settings-range" type="range" min="0" max="100" step="1" value="100" />
+            </div>
+            <div class="pause-slider-item">
+              <div class="settings-slider-head">
+                <label for="range-pause-se-vol" class="pause-slider-label">SE音量</label>
+                <span id="val-pause-se-vol" class="settings-slider-val">100%</span>
+              </div>
+              <input id="range-pause-se-vol" class="settings-range" type="range" min="0" max="100" step="1" value="100" />
+            </div>
+          </div>
+        </div>
         <div class="result-actions" style="margin-top:14px;">
           <button id="btn-pause-resume" class="pixel-btn primary">▶ バトル再開</button>
           <button id="btn-pause-retreat" class="pixel-btn danger">🏠 戦利品を持って帰還</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- バトル中断確認モーダル -->
+    <div id="retreat-modal" class="modal-backdrop retreat-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="retreat-modal-title">
+      <div class="modal-card retreat-card">
+        <h2 id="retreat-modal-title" class="modal-title">🏠 拠点へ帰還</h2>
+        <p class="modal-subtitle">バトルを中断して拠点へ戻りますか？</p>
+        <p class="retreat-note">※ 獲得したゴールドと宝箱はそのまま持ち帰れます。</p>
+        <div class="result-actions">
+          <button id="btn-retreat-cancel" class="pixel-btn primary">▶ バトルを続ける</button>
+          <button id="btn-retreat-confirm" class="pixel-btn danger">🏠 拠点へ帰還</button>
         </div>
       </div>
     </div>
@@ -338,7 +401,44 @@
               <button id="btn-reset-save" class="pixel-btn small danger" title="セーブデータ初期化">初期化</button>
             </div>
           </section>
+
+          <div class="settings-footer-row">
+            <span id="settings-version-tag" class="settings-version-badge">CLOZET MAIDEN v1.0.0</span>
+            <button id="btn-back-to-title" class="pixel-btn small">🖼️ タイトル画面へ戻る</button>
+          </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 拠点ショップモーダル -->
+    <div id="shop-modal" class="modal-backdrop hidden">
+      <div class="modal-card shop-card">
+        <div class="codex-header">
+          <h2 class="modal-title">🛍️ 拠点ショップ</h2>
+          <div class="shop-header-right">
+            <div class="gold-display">🪙 <span id="shop-gold">0</span> G</div>
+            <button id="btn-close-shop" class="pixel-btn small">✕ 閉じる</button>
+          </div>
+        </div>
+        <p class="modal-subtitle" id="shop-subtitle">ゴールドを使って装備ボックスを購入できます（解放ステージに応じた強さで排出）</p>
+        <div id="shop-box-list" class="shop-box-grid"></div>
+        <div id="shop-result-area" class="shop-result-area hidden"></div>
+      </div>
+    </div>
+
+    <!-- ショップ開封演出オーバーレイ -->
+    <div id="shop-gacha-overlay" class="modal-backdrop gacha-backdrop hidden" aria-label="装備ボックス開封演出">
+      <button id="btn-gacha-skip" class="pixel-btn small gacha-skip-btn">⏭ スキップ</button>
+      <div id="shop-gacha-stage" class="gacha-stage">
+        <div class="gacha-aura" id="gacha-aura"></div>
+        <div class="gacha-flash" id="gacha-flash"></div>
+        <div class="gacha-sparks" id="gacha-sparks" aria-hidden="true"></div>
+        <div class="gacha-box-phase" id="gacha-box-phase">
+          <div class="gacha-box-icon" id="gacha-box-icon">🎁</div>
+          <div class="gacha-box-label" id="gacha-box-label">開封中...</div>
+          <div class="gacha-skip-hint">タップ / クリック / キーでスキップ</div>
+        </div>
+        <div class="gacha-reveal-phase hidden" id="gacha-reveal-phase"></div>
       </div>
     </div>
   </div>

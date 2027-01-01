@@ -1,6 +1,6 @@
 // プレイヤー移動・ステータス合算・5武器種の自動攻撃＆エフェクト
 
-import { WEAPON_TYPES, getEffectiveItemStats } from "./items.js";
+import { WEAPON_TYPES, getEffectiveItemStats, getActiveSeriesBonuses, getWeaponUniqueEffect, getWeaponHoldProfile } from "./items.js";
 import { CHAR_W, CHAR_H, WALK_FRAME_COUNT, WALK_ANIM_FPS } from "./sprites.js";
 import { sound } from "./audio.js";
 
@@ -61,8 +61,8 @@ export const LEVELUP_UPGRADES = [
   },
 ];
 
-// 装備一式から基本ステータス（拠点表示用にも使用）を計算
-export function calculateEquipmentStats(equippedItems) {
+// 装備一式＋有効な実績パッシブから基本ステータス（拠点表示用にも使用）を計算
+export function calculateEquipmentStats(equippedItems, achievementPassives = []) {
   const stats = {
     maxHp: 100,
     atk: 8,
@@ -74,7 +74,9 @@ export function calculateEquipmentStats(equippedItems) {
     pickupRange: 64,
     reachPct: 0,
     expBonus: 0,
+    goldBonus: 0,
   };
+  let atkPctBonus = 0;
 
   for (const item of Object.values(equippedItems)) {
     if (!item) continue;
@@ -87,10 +89,41 @@ export function calculateEquipmentStats(equippedItems) {
     }
   }
 
+  // シリーズセット効果を加算
+  const activeSeries = getActiveSeriesBonuses(equippedItems);
+  for (const entry of activeSeries) {
+    for (const bonus of entry.unlockedBonuses) {
+      for (const [k, v] of Object.entries(bonus.stats || {})) {
+        if (k in stats) stats[k] += v;
+      }
+    }
+  }
+  stats.activeSeries = activeSeries;
+
+  // 有効な実績パッシブ効果を加算
+  const activePassives = Array.isArray(achievementPassives) ? achievementPassives : [];
+  for (const ach of activePassives) {
+    for (const [k, v] of Object.entries(ach?.passive?.stats || {})) {
+      if (k === "atkPct") {
+        atkPctBonus += v;
+      } else if (k in stats) {
+        stats[k] += v;
+      }
+    }
+  }
+  if (atkPctBonus > 0) {
+    stats.atk = Math.round(stats.atk * (1 + atkPctBonus));
+  }
+  stats.activeAchievementPassives = activePassives;
+
   const weapon = equippedItems.weapon;
   const wType = WEAPON_TYPES[weapon?.weaponType || "sword"] || WEAPON_TYPES.sword;
   stats.weaponType = wType;
-  stats.reach = Math.round(wType.reach * (1 + stats.reachPct));
+  let weaponReachMult = 1;
+  if (weapon?.spriteId === "angel_rapier") weaponReachMult = 1.25;
+  else if (weapon?.spriteId === "devil_scythe") weaponReachMult = 1.15;
+  else if (weapon?.spriteId === "kunai") weaponReachMult = 2.4;
+  stats.reach = Math.round(wType.reach * (1 + stats.reachPct) * weaponReachMult);
   stats.attackInterval = Number((wType.attackInterval / (1 + stats.attackSpeed)).toFixed(2));
   stats.critRate = Math.min(0.85, stats.critRate);
   stats.dodge = Math.min(0.45, stats.dodge);
@@ -99,10 +132,12 @@ export function calculateEquipmentStats(equippedItems) {
 }
 
 export class Player {
-  constructor(equippedItems, spriteCache, elementSys = null) {
+  constructor(equippedItems, spriteCache, elementSys = null, achievementPassives = []) {
     this.equippedItems = equippedItems;
+    this.visualWeapon = equippedItems.weapon || null;
     this.spriteCache = spriteCache;
     this.elementSys = elementSys;
+    this.achievementPassives = Array.isArray(achievementPassives) ? achievementPassives : [];
     this.x = 0;
     this.y = 0;
     this.radius = 16;
@@ -130,6 +165,7 @@ export class Player {
     this.hp = this.stats.maxHp;
 
     this.invulnTimer = 0;
+    this.hurtAnim = 0; // 0..1 被弾表情＆のけぞり残り
     this.attackCooldown = 0.25;
     this.attackAnim = 0; // 0..1 攻撃モーション残り
     this.attackDir = 0; // ラジアン
@@ -141,7 +177,7 @@ export class Player {
   }
 
   recalcStats() {
-    const base = calculateEquipmentStats(this.equippedItems);
+    const base = calculateEquipmentStats(this.equippedItems, this.achievementPassives);
     const elemBonus = this.elementSys
       ? this.elementSys.getStatBonuses()
       : { atkMult: 1, attackSpeed: 0, moveSpeedMult: 1 };
@@ -187,13 +223,15 @@ export class Player {
     const dmg = Math.max(1, Math.round(rawDmg - this.stats.def * 0.65));
     this.hp = Math.max(0, this.hp - dmg);
     this.invulnTimer = 0.55;
+    this.hurtAnim = 1;
     sound.playPlayerHurt();
     return { hit: true, dodged: false, dmg };
   }
 
-  update(dt, moveVec, enemies, onHitEnemy, onScreenShake) {
+  update(dt, moveVec, enemies, onHitEnemy, onScreenShake, enemyMgr = null) {
     this.animTime += dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.hurtAnim > 0) this.hurtAnim = Math.max(0, this.hurtAnim - dt * 2.8);
     if (this.attackAnim > 0) this.attackAnim = Math.max(0, this.attackAnim - dt * 4.5);
 
     // 移動
@@ -212,7 +250,7 @@ export class Player {
     // 自動攻撃タイマー
     this.attackCooldown -= dt;
     if (this.attackCooldown <= 0) {
-      const attacked = this.performAutoAttack(enemies, onHitEnemy, onScreenShake);
+      const attacked = this.performAutoAttack(enemies, onHitEnemy, onScreenShake, enemyMgr);
       this.attackCooldown = attacked ? this.stats.attackInterval : 0.12;
     }
 
@@ -223,12 +261,38 @@ export class Player {
       if (ef.life <= 0) this.effects.splice(i, 1);
     }
 
-    // 魔法弾更新
+    // 魔法弾・投擲クナイ・桜斬撃波更新
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.traveled += Math.hypot(p.vx * dt, p.vy * dt);
+      if (p.rot !== undefined) p.rot += dt * (p.kind === "kunai" ? 22 : 0);
+
+      if (p.kind === "kunai" || p.kind === "sakura_wave") {
+        // 貫通弾処理
+        if (!p.hitSet) p.hitSet = new Set();
+        for (const e of enemies) {
+          if (e.dead || p.hitSet.has(e)) continue;
+          const d = Math.hypot(e.x - p.x, e.y - p.y);
+          if (d <= e.radius + p.radius) {
+            p.hitSet.add(e);
+            const isCrit = Math.random() < this.stats.critRate;
+            const critMult = p.critMult || 1.8;
+            const dmg = Math.round(p.dmg * (isCrit ? critMult : 1));
+            const ang = Math.atan2(p.vy, p.vx);
+            onHitEnemy(e, dmg, isCrit, Math.cos(ang) * p.knockback, Math.sin(ang) * p.knockback);
+            if (p.maxPierce && p.hitSet.size >= p.maxPierce) {
+              p.traveled = p.maxDist;
+              break;
+            }
+          }
+        }
+        if (p.traveled >= p.maxDist) {
+          this.projectiles.splice(i, 1);
+        }
+        continue;
+      }
 
       let exploded = false;
       for (const e of enemies) {
@@ -261,24 +325,55 @@ export class Player {
             onHitEnemy(e, dmg, isCrit, Math.cos(ang) * p.knockback, Math.sin(ang) * p.knockback);
           }
         }
+        // お祓い大幣：着弾時の敵弾浄化消去＆浄化ダメージ
+        if (p.purify && enemyMgr && typeof enemyMgr.clearEnemyProjectilesInRadius === "function") {
+          const cleared = enemyMgr.clearEnemyProjectilesInRadius(p.x, p.y, p.splashRadius * 1.35);
+          if (cleared > 0) {
+            this.effects.push({
+              type: "ring",
+              x: p.x,
+              y: p.y,
+              radius: 115,
+              life: 0.28,
+              maxLife: 0.28,
+              color: "#fef08a",
+            });
+            const purifyDmg = Math.round(this.stats.atk * 0.5 * cleared);
+            enemyMgr.addFloatingText(p.x, p.y - 18, `浄化×${cleared}`, "#fef08a");
+            for (const e of enemies) {
+              if (e.dead) continue;
+              if (Math.hypot(e.x - p.x, e.y - p.y) <= 115 + e.radius) {
+                onHitEnemy(e, purifyDmg, false, 0, 0);
+              }
+            }
+          }
+        }
         this.projectiles.splice(i, 1);
       }
     }
   }
 
-  performAutoAttack(enemies, onHitEnemy, onScreenShake) {
+  performAutoAttack(enemies, onHitEnemy, onScreenShake, enemyMgr = null) {
     const wt = this.stats.weaponType;
     const reach = this.stats.reach;
+    const weaponId = this.equippedItems.weapon?.spriteId || null;
 
     // 索敵（最寄りの敵を探す）
     let nearest = null;
     let nearestDist = Infinity;
+    let secondNearest = null;
+    let secondDist = Infinity;
     for (const e of enemies) {
       if (e.dead) continue;
       const d = Math.hypot(e.x - this.x, e.y - this.y);
       if (d < nearestDist) {
+        secondNearest = nearest;
+        secondDist = nearestDist;
         nearestDist = d;
         nearest = e;
+      } else if (d < secondDist) {
+        secondDist = d;
+        secondNearest = e;
       }
     }
 
@@ -299,52 +394,240 @@ export class Player {
 
     const elemTint = this.elementSys?.getWeaponTint();
 
+    // 1. 忍び苦無・クナイ：3連貫通クナイ投擲
+    if (weaponId === "kunai") {
+      const speed = 440;
+      const spreads = [-0.22, 0, 0.22];
+      for (const sp of spreads) {
+        const ang = aimAngle + sp;
+        this.projectiles.push({
+          kind: "kunai",
+          x: this.x + Math.cos(ang) * 14,
+          y: this.y + Math.sin(ang) * 14,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          radius: 7,
+          traveled: 0,
+          maxDist: Math.max(reach * 1.35, 220),
+          dmg: Math.round(this.stats.atk * 0.68),
+          knockback: wt.knockback * 0.7,
+          maxPierce: 4,
+          color: elemTint?.color || "#cbd5e1",
+          rot: ang,
+        });
+      }
+      return true;
+    }
+
+    // 2. 魔法杖（通常 / マジカルハートステッキ / お祓い大幣）
     if (wt.attackType === "staff") {
-      // 魔法弾発射
       const speed = 360;
       const wPal = this.equippedItems.weapon?.palette;
-      const color = elemTint?.color || wPal?.["1"] || "#f472b6";
-      this.projectiles.push({
-        x: this.x + Math.cos(aimAngle) * 16,
-        y: this.y + Math.sin(aimAngle) * 16,
-        vx: Math.cos(aimAngle) * speed,
-        vy: Math.sin(aimAngle) * speed,
-        radius: 9,
-        traveled: 0,
-        maxDist: reach,
-        dmg: this.stats.atk,
-        knockback: wt.knockback,
-        splashRadius: Math.round((wt.splashRadius || 50) * this.buffs.reachMult),
-        color,
+      const isHeartScepter = weaponId === "heart_scepter";
+      const isOnusa = weaponId === "onusa_wand";
+      const color = isHeartScepter
+        ? "#f472b6"
+        : isOnusa
+          ? "#fde047"
+          : elemTint?.color || wPal?.["1"] || "#f472b6";
+      const splashMult = isHeartScepter ? 1.25 : 1.0;
+
+      // お祓い大幣：発射時にもプレイヤー周囲の敵弾を浄化
+      if (isOnusa && enemyMgr && typeof enemyMgr.clearEnemyProjectilesInRadius === "function") {
+        const cleared = enemyMgr.clearEnemyProjectilesInRadius(this.x, this.y, 95);
+        this.effects.push({
+          type: "ring",
+          x: this.x,
+          y: this.y,
+          radius: 95,
+          life: 0.22,
+          maxLife: 0.22,
+          color: "#fef08a",
+        });
+        if (cleared > 0) {
+          const purifyDmg = Math.round(this.stats.atk * 0.5 * cleared);
+          enemyMgr.addFloatingText(this.x, this.y - 24, `浄化×${cleared}`, "#fef08a");
+          for (const e of enemies) {
+            if (e.dead) continue;
+            if (Math.hypot(e.x - this.x, e.y - this.y) <= 115 + e.radius) {
+              onHitEnemy(e, purifyDmg, false, 0, 0);
+            }
+          }
+        }
+      }
+
+      const fireAngles = isHeartScepter
+        ? [
+            aimAngle,
+            secondNearest ? Math.atan2(secondNearest.y - this.y, secondNearest.x - this.x) : aimAngle + 0.16,
+          ]
+        : [aimAngle];
+      if (isHeartScepter && !secondNearest) {
+        fireAngles[0] = aimAngle - 0.12;
+        fireAngles[1] = aimAngle + 0.12;
+      }
+
+      for (const ang of fireAngles) {
+        this.projectiles.push({
+          kind: isHeartScepter ? "heart_orb" : "orb",
+          x: this.x + Math.cos(ang) * 16,
+          y: this.y + Math.sin(ang) * 16,
+          vx: Math.cos(ang) * speed,
+          vy: Math.sin(ang) * speed,
+          radius: isHeartScepter ? 10 : 9,
+          traveled: 0,
+          maxDist: reach,
+          dmg: this.stats.atk,
+          knockback: wt.knockback,
+          splashRadius: Math.round((wt.splashRadius || 50) * this.buffs.reachMult * splashMult),
+          color,
+          purify: isOnusa,
+        });
+      }
+      return true;
+    }
+
+    // 3. 青龍偃月刀：周囲360°の大回転斬り
+    if (weaponId === "dragon_guandao") {
+      const spinRadius = Math.round(reach * 0.82);
+      this.effects.push({
+        type: "slash",
+        weaponType: "greatsword",
+        x: this.x,
+        y: this.y,
+        angle: aimAngle,
+        reach: spinRadius,
+        halfArc: Math.PI,
+        swingSign: this.swingSign,
+        life: 0.24,
+        maxLife: 0.24,
+        color: "#2dd4bf",
+        elemGlow: "#99f6e4",
       });
+      if (onScreenShake) onScreenShake(2.8);
+      let hitAny = false;
+      for (const e of enemies) {
+        if (e.dead) continue;
+        const dx = e.x - this.x;
+        const dy = e.y - this.y;
+        if (Math.hypot(dx, dy) <= spinRadius + e.radius) {
+          hitAny = true;
+          const isCrit = Math.random() < this.stats.critRate;
+          const dmg = Math.round(this.stats.atk * (isCrit ? 1.8 : 1) * (0.94 + Math.random() * 0.12));
+          const kbAng = Math.atan2(dy, dx);
+          onHitEnemy(e, dmg, isCrit, Math.cos(kbAng) * wt.knockback * 1.15, Math.sin(kbAng) * wt.knockback * 1.15);
+        }
+      }
+      if (hitAny) sound.playHit(false);
       return true;
     }
 
     // 近接武器（短剣・片手剣・大剣・槍）
+    const isParasol = weaponId === "parasol_lance";
+    const isAngelRapier = weaponId === "angel_rapier";
+    const isSakuraKatana = weaponId === "sakura_katana";
+    const isHeartDagger = weaponId === "heart_dagger";
+    const isCandyHammer = weaponId === "candy_hammer";
+    const isDevilScythe = weaponId === "devil_scythe";
+
     const halfArcRad = ((wt.arcAngle || 90) * Math.PI) / 360;
     const isSpear = wt.attackType === "spear";
-    const spearHalfWidth = 22;
+    const spearHalfWidth = isAngelRapier ? 26 : 22;
+    const kbMult = isParasol ? 1.6 : 1.0;
 
-    this.effects.push({
-      type: isSpear ? "thrust" : "slash",
-      weaponType: wt.attackType,
-      x: this.x,
-      y: this.y,
-      angle: aimAngle,
-      reach,
-      halfArc: halfArcRad,
-      swingSign: this.swingSign,
-      life: wt.attackType === "greatsword" ? 0.24 : 0.16,
-      maxLife: wt.attackType === "greatsword" ? 0.24 : 0.16,
-      color: elemTint?.color || this.equippedItems.weapon?.palette?.["1"] || "#ffffff",
-      elemGlow: elemTint?.glow || null,
-    });
+    // フリルパラソルランス：前方の敵弾を弾き消す優雅な風
+    if (isParasol && enemyMgr && typeof enemyMgr.clearEnemyProjectilesInRadius === "function") {
+      const guardRadius = Math.round(reach * 0.85);
+      const cleared = enemyMgr.clearEnemyProjectilesInRadius(this.x, this.y, guardRadius, aimAngle, (75 * Math.PI) / 180);
+      this.effects.push({
+        type: "slash",
+        weaponType: "sword",
+        x: this.x,
+        y: this.y,
+        angle: aimAngle,
+        reach: guardRadius,
+        halfArc: (75 * Math.PI) / 180,
+        swingSign: 1,
+        life: 0.2,
+        maxLife: 0.2,
+        color: "#f9a8d4",
+        elemGlow: "#fbcfe8",
+      });
+      if (cleared > 0) {
+        enemyMgr.addFloatingText(this.x, this.y - 26, `反射×${cleared}`, "#fbcfe8");
+      }
+    }
+
+    // 妖刀・桜吹雪：前方へ貫通する桜の斬撃波を追加発射
+    if (isSakuraKatana) {
+      this.projectiles.push({
+        kind: "sakura_wave",
+        x: this.x + Math.cos(aimAngle) * 18,
+        y: this.y + Math.sin(aimAngle) * 18,
+        vx: Math.cos(aimAngle) * 340,
+        vy: Math.sin(aimAngle) * 340,
+        radius: 14,
+        traveled: 0,
+        maxDist: Math.round(reach * 1.9),
+        dmg: Math.round(this.stats.atk * 0.55),
+        knockback: wt.knockback * 0.6,
+        critMult: 2.2,
+        color: "#f9a8d4",
+        rot: aimAngle,
+      });
+    }
+
+    // エフェクト描画データ
+    if (isAngelRapier) {
+      for (const offsetAng of [-0.14, 0, 0.14]) {
+        this.effects.push({
+          type: "thrust",
+          weaponType: "spear",
+          x: this.x,
+          y: this.y,
+          angle: aimAngle + offsetAng,
+          reach,
+          halfArc: halfArcRad,
+          swingSign: 1,
+          life: 0.18,
+          maxLife: 0.18,
+          color: "#e0f2fe",
+          elemGlow: "#fde047",
+        });
+      }
+    } else {
+      this.effects.push({
+        type: isSpear ? "thrust" : "slash",
+        weaponType: wt.attackType,
+        x: this.x,
+        y: this.y,
+        angle: aimAngle,
+        reach,
+        halfArc: halfArcRad,
+        swingSign: this.swingSign,
+        life: wt.attackType === "greatsword" ? 0.24 : 0.16,
+        maxLife: wt.attackType === "greatsword" ? 0.24 : 0.16,
+        color: isDevilScythe
+          ? "#dc2626"
+          : isSakuraKatana
+            ? "#fbcfe8"
+            : isCandyHammer
+              ? "#f9a8d4"
+              : elemTint?.color || this.equippedItems.weapon?.palette?.["1"] || "#ffffff",
+        elemGlow: isDevilScythe ? "#fb7185" : elemTint?.glow || null,
+      });
+    }
 
     if (wt.attackType === "greatsword" && onScreenShake) {
       onScreenShake(3.5);
     }
 
     let hitAny = false;
+    let totalScytheDmg = 0;
+    const hitCount = isAngelRapier ? 3 : 1;
+    const dmgScale = isAngelRapier ? 0.45 : 1.0;
+    const critMult = isSakuraKatana ? 2.2 : 1.8;
+
     for (const e of enemies) {
       if (e.dead) continue;
       const dx = e.x - this.x;
@@ -354,14 +637,12 @@ export class Player {
 
       let inHitbox = false;
       if (isSpear) {
-        // 槍：前方一直線の矩形判定
         const forward = dx * Math.cos(aimAngle) + dy * Math.sin(aimAngle);
         const side = Math.abs(-dx * Math.sin(aimAngle) + dy * Math.cos(aimAngle));
         if (forward >= -6 && forward <= reach + e.radius && side <= spearHalfWidth + e.radius * 0.7) {
           inHitbox = true;
         }
       } else {
-        // 扇状判定
         const ang = Math.atan2(dy, dx);
         let diff = ang - aimAngle;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -373,11 +654,61 @@ export class Player {
 
       if (inHitbox) {
         hitAny = true;
-        const isCrit = Math.random() < this.stats.critRate;
-        const dmg = Math.round(this.stats.atk * (isCrit ? 1.8 : 1) * (0.94 + Math.random() * 0.12));
         const kbAng = Math.atan2(dy, dx);
-        onHitEnemy(e, dmg, isCrit, Math.cos(kbAng) * wt.knockback, Math.sin(kbAng) * wt.knockback);
+        for (let h = 0; h < hitCount; h++) {
+          if (e.dead) break;
+          const isCrit = Math.random() < this.stats.critRate;
+          const dmg = Math.max(1, Math.round(this.stats.atk * dmgScale * (isCrit ? critMult : 1) * (0.94 + Math.random() * 0.12)));
+          onHitEnemy(e, dmg, isCrit, Math.cos(kbAng) * wt.knockback * kbMult, Math.sin(kbAng) * wt.knockback * kbMult);
+          totalScytheDmg += dmg;
+
+          // ハートダガー：クリティカル時にHP小回復＋周囲ハート衝撃波
+          if (isHeartDagger && isCrit) {
+            const heal = Math.max(2, Math.round(this.stats.maxHp * 0.02));
+            this.hp = Math.min(this.stats.maxHp, this.hp + heal);
+            if (enemyMgr) enemyMgr.addFloatingText(this.x, this.y - 26, `+${heal} HP`, "#f472b6");
+            this.effects.push({
+              type: "boom",
+              x: e.x,
+              y: e.y,
+              radius: 62,
+              life: 0.22,
+              maxLife: 0.22,
+              color: "#f472b6",
+            });
+            const waveDmg = Math.max(1, Math.round(this.stats.atk * 0.65));
+            for (const other of enemies) {
+              if (other === e || other.dead) continue;
+              if (Math.hypot(other.x - e.x, other.y - e.y) <= 62 + other.radius) {
+                onHitEnemy(other, waveDmg, false, 0, 0);
+              }
+            }
+          }
+        }
+
+        // キャンディポップハンマー：40%確率でスタン付与（ボスは半減）
+        if (isCandyHammer && !e.dead && Math.random() < 0.4) {
+          const dur = e.isBoss ? 0.55 : 1.1;
+          e.stunTimer = Math.max(e.stunTimer || 0, dur);
+          this.effects.push({
+            type: "ring",
+            x: e.x,
+            y: e.y,
+            radius: e.radius + 12,
+            life: 0.2,
+            maxLife: 0.2,
+            color: "#fde047",
+          });
+        }
       }
+    }
+
+    // デビルサイズ：合計与ダメージの6%分HP吸収（1攻撃で最大HPの5%上限）
+    if (isDevilScythe && totalScytheDmg > 0) {
+      const cap = Math.max(1, Math.ceil(this.stats.maxHp * 0.05));
+      const drain = Math.min(cap, Math.max(1, Math.round(totalScytheDmg * 0.06)));
+      this.hp = Math.min(this.stats.maxHp, this.hp + drain);
+      if (enemyMgr) enemyMgr.addFloatingText(this.x, this.y - 26, `+${drain} HP`, "#fb7185");
     }
 
     if (hitAny) sound.playHit(false);
@@ -445,22 +776,73 @@ export class Player {
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 3;
         ctx.stroke();
+      } else if (ef.type === "ring") {
+        const progress = 1 - t;
+        ctx.translate(ef.x, ef.y);
+        ctx.globalAlpha = t * 0.9;
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = 4 * t + 1;
+        ctx.beginPath();
+        ctx.arc(0, 0, ef.radius * (0.35 + progress * 0.65), 0, Math.PI * 2);
+        ctx.stroke();
       }
       ctx.restore();
     }
 
-    // 2. 魔法弾
+    // 2. 魔法弾・投擲クナイ・桜斬撃波
     for (const p of this.projectiles) {
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(-2, -2, p.radius * 0.45, 0, Math.PI * 2);
-      ctx.fill();
+      if (p.kind === "kunai") {
+        ctx.rotate(p.rot || 0);
+        ctx.fillStyle = "#1e293b";
+        ctx.fillRect(-10, -2, 8, 4);
+        ctx.fillStyle = "#dc2626";
+        ctx.fillRect(-9, -1.5, 6, 3);
+        ctx.fillStyle = p.color || "#cbd5e1";
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(-2, -5);
+        ctx.lineTo(-2, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      } else if (p.kind === "sakura_wave") {
+        ctx.rotate(p.rot || 0);
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = "#f472b6";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(-6, 0, 16, -0.95, 0.95);
+        ctx.stroke();
+        ctx.strokeStyle = "#fff1f2";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(-4, 0, 16, -0.85, 0.85);
+        ctx.stroke();
+      } else if (p.kind === "heart_orb") {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(-3, -2, 6, 0, Math.PI * 2);
+        ctx.arc(3, -2, 6, 0, Math.PI * 2);
+        ctx.moveTo(-8.5, 0);
+        ctx.lineTo(0, 10);
+        ctx.lineTo(8.5, 0);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(-4, -5, 2, 2);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(-2, -2, p.radius * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -471,25 +853,38 @@ export class Player {
     ctx.fill();
 
     // 4. プレイヤー本体（オフスクリーンキャッシュ済み128x160高精細PNGを描画）
-    const blinkSkip = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 22) % 2 === 0;
+    const isHurt = this.hurtAnim > 0;
+    const blinkSkip = !isHurt && this.invulnTimer > 0 && Math.floor(this.invulnTimer * 22) % 2 === 0;
     if (!blinkSkip) {
       const isAttacking = this.attackAnim > 0;
       const isWindup = this.attackAnim > 0.65;
-      const poseState = isAttacking ? (isWindup ? "attack0" : "attack1") : this.isMoving ? "walk" : "idle";
+      const poseState = isHurt
+        ? "hurt"
+        : isAttacking
+          ? isWindup
+            ? "attack0"
+            : "attack1"
+          : this.isMoving
+            ? "walk"
+            : "idle";
       const frame = this.spriteCache.getFrame(poseState, this.animTime);
       const drawW = CHAR_W * scale;
       const drawH = CHAR_H * scale;
 
       ctx.save();
-      // 攻撃時の踏み込みステップ
-      const lungeX = isAttacking
-        ? this.facing * (isWindup ? -1.5 : Math.sin((this.attackAnim / 0.65) * Math.PI) * 3.5) * scale
-        : 0;
+      // 攻撃時の踏み込みステップ / 被弾時ののけぞり
+      const lungeX = isHurt
+        ? -this.facing * Math.sin(this.hurtAnim * Math.PI) * 3.0 * scale
+        : isAttacking
+          ? this.facing * (isWindup ? -1.5 : Math.sin((this.attackAnim / 0.65) * Math.PI) * 3.5) * scale
+          : 0;
       ctx.translate(Math.round(this.x + lungeX), Math.round(this.y));
-      // 攻撃時のわずかな踏み込み傾き
-      const tilt = isAttacking
-        ? this.facing * (isWindup ? -0.06 : 0.1 * (this.attackAnim / 0.65))
-        : 0;
+      // 攻撃時のわずかな踏み込み傾き / 被弾時の後ろ傾き
+      const tilt = isHurt
+        ? -this.facing * 0.08 * this.hurtAnim
+        : isAttacking
+          ? this.facing * (isWindup ? -0.06 : 0.1 * (this.attackAnim / 0.65))
+          : 0;
       ctx.rotate(tilt);
       ctx.scale(this.facing, 1);
       // 128x160 PNGをバトル表示サイズへ縮小する際は滑らかな縮小補間を有効化して1pxアウトライン崩れを防止
@@ -537,15 +932,16 @@ export class Player {
         weaponAngle = 0.22 + walkSwing;
       }
 
+      const hold = getWeaponHoldProfile(this.visualWeapon || this.equippedItems.weapon);
       ctx.translate(thrustOffset, 0);
-      ctx.rotate(weaponAngle);
-      const wScale = wType === "greatsword" ? 1.25 : wType === "spear" ? 1.2 : 1.0;
+      ctx.rotate(weaponAngle + (hold.angleOffset || 0));
+      const drawWSize = wSize * hold.scale;
       ctx.drawImage(
         this.spriteCache.weaponCanvas,
-        -wSize * 0.24 * wScale,
-        -wSize * 0.76 * wScale,
-        wSize * wScale,
-        wSize * wScale
+        -drawWSize * hold.anchorX,
+        -drawWSize * hold.anchorY,
+        drawWSize,
+        drawWSize
       );
       ctx.restore();
 

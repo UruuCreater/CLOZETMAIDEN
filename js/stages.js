@@ -42,6 +42,8 @@ export const STAGES = [
       epic: 5,
       legendary: 1,
     },
+    dropSeries: ["adventurer", "casual", "ranger", "sailor", "cafe", "swim", "cheer"],
+    dropWeapons: ["dagger", "sword", "spear", "heart_dagger", "candy_hammer"],
   },
   {
     id: "twilight_forest",
@@ -84,6 +86,8 @@ export const STAGES = [
       epic: 12,
       legendary: 4,
     },
+    dropSeries: ["maid", "kunoichi", "witch", "miko", "china", "bath"],
+    dropWeapons: ["greatsword", "staff", "kunai", "sakura_katana", "dragon_guandao", "onusa_wand"],
   },
   {
     id: "crystal_cave",
@@ -126,6 +130,8 @@ export const STAGES = [
       epic: 24,
       legendary: 10,
     },
+    dropSeries: ["knight", "cyber", "military", "pirate", "goth", "camisole"],
+    dropWeapons: ["dagger", "sword", "greatsword", "parasol_lance", "devil_scythe"],
   },
   {
     id: "astral_sanctuary",
@@ -176,5 +182,7 @@ export const STAGES = [
       epic: 36,
       legendary: 20,
     },
+    dropSeries: ["princess", "angel", "magical", "nurse", "devil", "white_bikini"],
+    dropWeapons: ["spear", "staff", "angel_rapier", "heart_scepter"],
   },
 ];

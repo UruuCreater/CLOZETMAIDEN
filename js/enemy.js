@@ -1,6 +1,6 @@
 // 敵AI・ウェーブ湧き・エリート・ボス挙動（敵弾幕含む）・ドロップ（ジェム／宝箱／回復／マグネット）
 
-import { getEnemySprite, getChestSprite } from "./sprites.js";
+import { getEnemySprite, getChestSprite, isEnemyPngReady } from "./sprites.js";
 import { rollLootItem } from "./items.js";
 import { sound } from "./audio.js";
 
@@ -21,8 +21,9 @@ const ENEMY_BASE = {
 };
 
 export class EnemyManager {
-  constructor(stage) {
+  constructor(stage, opts = {}) {
     this.stage = stage;
+    this.goldMult = 1 + (Number(opts.goldBonus) || 0);
     this.enemies = [];
     this.enemyProjectiles = [];
     this.gems = [];
@@ -44,6 +45,7 @@ export class EnemyManager {
     this.kills = 0;
     this.goldEarned = 0;
     this.lootEarned = [];
+    this.pendingBossLoot = [];
   }
 
   spawnEnemy(kind, variant, player, { isElite = false, isBoss = false, timeFactor = 1, customPos = null } = {}) {
@@ -116,6 +118,7 @@ export class EnemyManager {
       slowTimer: 0,
       slowPower: 0,
       freezeTimer: 0,
+      stunTimer: 0,
       vulnTimer: 0,
       vulnMult: 1,
       // 行動タイマー
@@ -148,6 +151,27 @@ export class EnemyManager {
     });
   }
 
+  clearEnemyProjectilesInRadius(x, y, radius, dirAngle = null, halfArc = Math.PI) {
+    let cleared = 0;
+    for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+      const p = this.enemyProjectiles[i];
+      const dx = p.x - x;
+      const dy = p.y - y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > radius + (p.radius || 0)) continue;
+      if (dirAngle !== null && halfArc < Math.PI) {
+        const ang = Math.atan2(dy, dx);
+        let diff = ang - dirAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) > halfArc) continue;
+      }
+      this.enemyProjectiles.splice(i, 1);
+      cleared += 1;
+    }
+    return cleared;
+  }
+
   damageEnemy(enemy, dmg, isCrit, kbX, kbY, textColor = null) {
     if (enemy.dead) return;
     const finalDmg = enemy.vulnTimer > 0 ? Math.max(1, Math.round(dmg * (enemy.vulnMult || 1.2))) : dmg;
@@ -172,7 +196,7 @@ export class EnemyManager {
     if (enemy.hp <= 0) {
       enemy.dead = true;
       this.kills += 1;
-      this.goldEarned += enemy.gold;
+      this.goldEarned += Math.max(1, Math.round(enemy.gold * this.goldMult));
 
       // 経験値ジェム
       this.gems.push({
@@ -207,17 +231,28 @@ export class EnemyManager {
         });
       }
 
-      // 宝箱ドロップ（エリート・ボス確定、通常2.2%）
-      if (enemy.isBoss || enemy.isElite || Math.random() < 0.022) {
-        const dropCount = enemy.isBoss ? 2 : 1;
+      // 宝箱ドロップ（エリート確定、通常2.2%／ボスはドロップせず直接入手）
+      if (enemy.isBoss) {
+        const dropCount = 2;
+        sound.playChest();
         for (let i = 0; i < dropCount; i++) {
-          this.chests.push({
-            x: enemy.x + (i === 0 ? 0 : 28),
-            y: enemy.y + (i === 0 ? 0 : 12),
-            guaranteedRare: enemy.isBoss || enemy.isElite,
-            bob: Math.random() * Math.PI * 2,
-          });
+          const weights = { ...this.stage.rarityWeights };
+          weights.common = 0;
+          weights.uncommon = Math.round(weights.uncommon * 0.5);
+          weights.rare *= 2;
+          weights.epic *= 2;
+          weights.legendary *= 2;
+          const item = rollLootItem(weights, this.stage.stagePower, this.stage);
+          this.lootEarned.push(item);
+          this.pendingBossLoot.push(item);
         }
+      } else if (enemy.isElite || Math.random() < 0.022) {
+        this.chests.push({
+          x: enemy.x,
+          y: enemy.y,
+          guaranteedRare: enemy.isElite,
+          bob: Math.random() * Math.PI * 2,
+        });
       }
 
       // 回復ハート・マグネットドロップ
@@ -378,9 +413,14 @@ export class EnemyManager {
       if (Math.abs(dx) > 4) e.facing = dx > 0 ? 1 : -1;
 
       const isFrozen = e.freezeTimer > 0;
+      const isStunned = e.stunTimer > 0;
       if (isFrozen) {
         e.freezeTimer -= dt;
-      } else {
+      }
+      if (isStunned) {
+        e.stunTimer -= dt;
+      }
+      if (!isFrozen && !isStunned) {
         const moveDt = dt * (e.slowTimer > 0 ? Math.max(0.35, 1 - (e.slowPower || 0.3)) : 1);
         if (e.isBoss) {
           this.updateBossAI(e, moveDt, dx, dy, dist, aimAngle, player);
@@ -520,7 +560,15 @@ export class EnemyManager {
       }
     }
 
-    // 7. 宝箱回収
+    // 7. 宝箱回収（＆ボス直接報酬の通知）
+    if (this.pendingBossLoot.length > 0) {
+      const items = this.pendingBossLoot.splice(0);
+      if (onChestOpened) {
+        for (const item of items) {
+          onChestOpened(item, { isBossReward: true });
+        }
+      }
+    }
     for (let i = this.chests.length - 1; i >= 0; i--) {
       const c = this.chests[i];
       c.bob += dt * 4;
@@ -535,7 +583,7 @@ export class EnemyManager {
           weights.epic *= 2;
           weights.legendary *= 2;
         }
-        const item = rollLootItem(weights, this.stage.stagePower);
+        const item = rollLootItem(weights, this.stage.stagePower, this.stage);
         this.lootEarned.push(item);
         this.chests.splice(i, 1);
         if (onChestOpened) onChestOpened(item);
@@ -763,13 +811,20 @@ export class EnemyManager {
 
     // 宝箱
     const chestSprite = getChestSprite();
+    const usePngSprites = isEnemyPngReady();
     for (const c of this.chests) {
       const bobY = Math.sin(c.bob) * 3;
       ctx.fillStyle = "rgba(255, 209, 102, 0.25)";
       ctx.beginPath();
       ctx.arc(c.x, c.y + bobY, 22, 0, Math.PI * 2);
       ctx.fill();
-      ctx.drawImage(chestSprite, Math.round(c.x - 16), Math.round(c.y - 12 + bobY), 32, 24);
+      ctx.imageSmoothingEnabled = usePngSprites;
+      if (usePngSprites) {
+        ctx.drawImage(chestSprite, Math.round(c.x - 18), Math.round(c.y - 18 + bobY), 36, 36);
+      } else {
+        ctx.drawImage(chestSprite, Math.round(c.x - 16), Math.round(c.y - 12 + bobY), 32, 24);
+      }
+      ctx.imageSmoothingEnabled = false;
     }
 
     // 敵本体
@@ -797,13 +852,32 @@ export class EnemyManager {
       if (sprite) {
         ctx.save();
         ctx.translate(Math.round(e.x), Math.round(e.y));
-        // wolf はデフォルト左向きなので右移動時に反転、他も方向に合わせて自然に反転
-        const flip = e.kind === "wolf" ? (e.facing > 0 ? -1 : 1) : e.facing;
+        // PNG版は全敵右向き統一、レガシー16x16時のみ wolf を反転
+        const flip = usePngSprites ? e.facing : e.kind === "wolf" ? (e.facing > 0 ? -1 : 1) : e.facing;
         ctx.scale(flip, 1);
+        ctx.imageSmoothingEnabled = usePngSprites;
         if (e.hitFlash > 0) {
           ctx.filter = "brightness(2.8)";
         }
         ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
+
+      // スタン（気絶）演出：頭上に回転する黄色い星
+      if (e.stunTimer > 0) {
+        ctx.save();
+        const starBaseY = e.y - size * 0.42;
+        for (let s = 0; s < 3; s++) {
+          const ang = e.animTime * 6 + (s * Math.PI * 2) / 3;
+          const sx = e.x + Math.cos(ang) * (e.radius * 0.65);
+          const sy = starBaseY + Math.sin(ang) * 4;
+          ctx.fillStyle = "#fde047";
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(Math.round(sx - 1), Math.round(sy - 1), 2, 2);
+        }
         ctx.restore();
       }
 

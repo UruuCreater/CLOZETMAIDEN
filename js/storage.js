@@ -1,0 +1,108 @@
+// localStorage セーブ・ロード管理
+
+const SAVE_KEY = "clozet_maiden_save_v1";
+const LEGACY_SAVE_KEY = "pixel_maiden_survivors_save_v1";
+
+export function loadSaveData() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY) || localStorage.getItem(LEGACY_SAVE_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== "object" || !Array.isArray(data.inventory)) {
+      return null;
+    }
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+const VALID_SLOTS = new Set(["weapon", "head", "body", "arms", "waist", "feet"]);
+const VALID_RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary"]);
+
+function clampVolume(v, fallback = 1) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(0, Math.min(1, Math.round(n * 100) / 100));
+}
+
+export function buildSavePayload(state) {
+  return {
+    version: 3,
+    gold: Math.max(0, Math.floor(Number(state.gold) || 0)),
+    unlockedStageIndex: Math.max(0, Math.floor(Number(state.unlockedStageIndex) || 0)),
+    clearedStages: Array.isArray(state.clearedStages) ? state.clearedStages : [],
+    equipped: state.equipped && typeof state.equipped === "object" ? state.equipped : {},
+    inventory: Array.isArray(state.inventory) ? state.inventory : [],
+    hairTheme: state.hairTheme || "sakura",
+    presets: Array.isArray(state.presets) ? state.presets : [null, null, null],
+    discoveredElements: Array.isArray(state.discoveredElements) ? state.discoveredElements : [],
+    discoveredItems: Array.isArray(state.discoveredItems) ? state.discoveredItems : [],
+    layered: state.layered && typeof state.layered === "object" ? state.layered : {},
+    career: state.career || { totalKills: 0, maxUpgrade: 0, endlessBestSec: 0 },
+    claimedAchievements: Array.isArray(state.claimedAchievements) ? state.claimedAchievements : [],
+    muted: Boolean(state.muted),
+    bgmEnabled: state.bgmEnabled ?? true,
+    bgmVolume: clampVolume(state.bgmVolume, 1),
+    seVolume: clampVolume(state.seVolume, 1),
+  };
+}
+
+export function saveGameData(state) {
+  try {
+    const payload = buildSavePayload(state);
+    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+  } catch {
+    // ストレージ容量超過やプライベートモード時は無視
+  }
+}
+
+export function exportSaveDataJson(state) {
+  return JSON.stringify(buildSavePayload(state), null, 2);
+}
+
+export function parseAndValidateSaveData(rawText) {
+  if (typeof rawText !== "string" || !rawText.trim()) {
+    return { ok: false, error: "セーブデータのJSONが入力されていません。" };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return { ok: false, error: "JSONの形式が正しくありません。文字列を確認してください。" };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { ok: false, error: "セーブデータの形式が不正です。" };
+  }
+  if (!Array.isArray(parsed.inventory)) {
+    return { ok: false, error: "装備データ（inventory）が見つかりません。" };
+  }
+  for (const item of parsed.inventory) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      typeof item.id !== "string" ||
+      !VALID_SLOTS.has(item.slot) ||
+      typeof item.name !== "string" ||
+      !VALID_RARITIES.has(item.rarity)
+    ) {
+      return { ok: false, error: "装備データ内に不正なアイテムが含まれています。" };
+    }
+  }
+  if (parsed.equipped !== undefined && (!parsed.equipped || typeof parsed.equipped !== "object" || Array.isArray(parsed.equipped))) {
+    return { ok: false, error: "装備中データ（equipped）の形式が不正です。" };
+  }
+  if (parsed.gold !== undefined && (typeof parsed.gold !== "number" || !Number.isFinite(parsed.gold) || parsed.gold < 0)) {
+    return { ok: false, error: "所持ゴールドの値が不正です。" };
+  }
+  return { ok: true, data: buildSavePayload(parsed) };
+}
+
+export function clearSaveData() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem(LEGACY_SAVE_KEY);
+  } catch {
+    // noop
+  }
+}

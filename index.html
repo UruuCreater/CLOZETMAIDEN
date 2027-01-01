@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>CLOZET MAIDEN - クロゼット・メイデン</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%232c213d'/><text x='8' y='12.5' text-anchor='middle' font-size='11'>✨</text></svg>" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 起動時スプラッシュ演出 -->
+  <div class="splash-overlay" id="splashOverlay" aria-label="オープニングロゴ">
+    <div class="splash-stage">
+      <div class="splash-scene" id="splashSceneCreator">
+        <div class="splash-rule" aria-hidden="true"></div>
+        <p class="splash-kicker">Created by</p>
+        <img src="assets/uruu_logo.png" alt="Uruu" class="splash-creator-logo" />
+        <div class="splash-rule" aria-hidden="true"></div>
+      </div>
+
+      <div class="splash-scene" id="splashSceneGemini">
+        <div class="splash-gemini-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="54" height="54">
+            <defs>
+              <linearGradient id="splashGeminiGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#93c5fd" />
+                <stop offset="52%" stop-color="#c4b5fd" />
+                <stop offset="100%" stop-color="#e2be72" />
+              </linearGradient>
+            </defs>
+            <path d="M32 4 C33.8 20 44 30.2 60 32 C44 33.8 33.8 44 32 60 C30.2 44 20 33.8 4 32 C20 30.2 30.2 20 32 4 Z" fill="url(#splashGeminiGrad)" />
+          </svg>
+        </div>
+        <p class="splash-gemini-name">Gemini</p>
+      </div>
+    </div>
+    <p class="splash-skip-hint">Click or press any key to skip</p>
+  </div>
+
+  <div id="app">
+    <!-- タイトル画面 -->
+    <div id="title-screen" class="title-screen" role="button" tabindex="0" aria-label="CLOZET MAIDEN タイトル画面 - タップしてスタート">
+      <img src="assets/clozetmaiden.png" alt="" class="title-bg-blur" aria-hidden="true" />
+      <img src="assets/clozetmaiden.png" alt="CLOZET MAIDEN - クロゼット・メイデン" class="title-art" />
+      <div class="title-prompt-wrap">
+        <span class="title-prompt">✨ TAP TO START ✨</span>
+      </div>
+    </div>
+
+    <!-- バトル描画キャンバス -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- バトル中HUD -->
+    <div id="battle-hud" class="hidden">
+      <div class="hud-top">
+        <div class="hud-left-col">
+          <div class="hud-left">
+            <div class="hud-level-badge">Lv.<span id="hud-level">1</span></div>
+            <div class="hud-bars">
+              <div class="bar-wrap hp-wrap">
+                <div id="hud-hp-bar" class="bar-fill hp-fill"></div>
+                <span id="hud-hp-text" class="bar-text">100 / 100</span>
+              </div>
+              <div class="bar-wrap exp-wrap">
+                <div id="hud-exp-bar" class="bar-fill exp-fill"></div>
+                <span id="hud-exp-text" class="bar-text">EXP 0%</span>
+              </div>
+              <div class="bar-wrap elem-wrap">
+                <div id="hud-elem-bar" class="bar-fill elem-fill"></div>
+                <span id="hud-elem-text" class="bar-text">属性 0 / 6</span>
+              </div>
+            </div>
+          </div>
+          <div id="hud-elements" class="hud-elements"></div>
+        </div>
+
+        <div class="hud-center">
+          <div id="hud-stage-name" class="hud-stage">はじまりの草原</div>
+          <div id="hud-timer" class="hud-timer">00:00</div>
+        </div>
+
+        <div class="hud-right">
+          <div class="hud-stat-chip">💀 <span id="hud-kills">0</span></div>
+          <div class="hud-stat-chip">🪙 <span id="hud-gold">0</span></div>
+          <div class="hud-stat-chip">🎁 <span id="hud-chests">0</span></div>
+          <button id="btn-pause-battle" class="icon-btn" title="一時停止 (ESC / P)">⏸</button>
+          <button id="btn-mute-battle" class="icon-btn" title="サウンド切替">🔊</button>
+          <button id="btn-retreat" class="icon-btn danger" title="拠点へ帰還">🏠</button>
+        </div>
+      </div>
+
+      <!-- ボスHPバー -->
+      <div id="boss-bar-wrap" class="boss-bar-wrap hidden">
+        <div id="boss-name" class="boss-name">👑 キングスライム</div>
+        <div class="bar-wrap boss-hp-wrap">
+          <div id="boss-hp-bar" class="bar-fill boss-fill"></div>
+        </div>
+      </div>
+
+      <!-- 獲得通知トースト -->
+      <div id="battle-toast-container" class="toast-container"></div>
+
+      <!-- 操作ヒント（PC向け、数秒でフェードまたは控えめ表示） -->
+      <div id="battle-controls-hint" class="controls-hint">
+        移動: WASD / 矢印キー / 画面ドラッグ ・ 一時停止: ESC / P（攻撃は自動）
+      </div>
+    </div>
+
+    <!-- 拠点画面（CAMP） -->
+    <div id="camp-screen" class="overlay-screen">
+      <header class="camp-header">
+        <div class="title-block">
+          <h1 class="game-title">✨ CLOZET MAIDEN ✨</h1>
+          <span class="title-sub">クロゼット・メイデン</span>
+        </div>
+        <div class="header-actions">
+          <div class="gold-display">🪙 <span id="camp-gold">0</span> G</div>
+          <button id="btn-debug-wardrobe" class="pixel-btn small debug-btn hidden" title="デバッグモード：全衣装を着せ替え試着（通常セーブは保護されます）">🧪 デバッグ試着</button>
+          <button id="btn-open-codex" class="pixel-btn small gold">📖 図鑑・実績 <span id="codex-badge" class="notif-dot hidden">!</span></button>
+          <button id="btn-open-settings" class="pixel-btn small" title="サウンド設定・セーブデータのエクスポート/インポート">⚙️ 設定</button>
+        </div>
+      </header>
+
+      <main class="camp-main">
+        <!-- 左カラム：キャラプレビュー＆装備スロット＆ステータス -->
+        <section class="camp-panel character-panel">
+          <div class="preview-stage">
+            <canvas id="preview-canvas" width="240" height="180"></canvas>
+            <div class="preview-controls">
+              <button id="btn-preview-pose" class="pixel-btn tiny">モーション: 待機</button>
+              <button id="btn-preview-flip" class="pixel-btn tiny">向き反転</button>
+              <button id="btn-open-layered" class="pixel-btn tiny layered-btn" title="図鑑に登録された装備の見た目だけを重ね着設定">✨ 重ね着 <span id="layered-count-badge" class="layered-count-badge hidden">0</span></button>
+            </div>
+            <div class="hair-picker" id="hair-picker" title="髪色・瞳カラー変更"></div>
+            <div class="preset-bar" id="preset-bar"></div>
+          </div>
+
+          <div class="equipped-grid" id="equipped-slots">
+            <!-- JSで6部位スロットを生成 -->
+          </div>
+
+          <div class="stats-box">
+            <h3 class="panel-subtitle">ステータス</h3>
+            <div id="camp-stats" class="stats-grid">
+              <!-- JSで描画 -->
+            </div>
+            <div id="camp-weapon-info" class="weapon-info-bar">
+              <!-- 武器リーチ・速度・特徴 -->
+            </div>
+          </div>
+        </section>
+
+        <!-- 右カラム：インベントリ＆アイテム詳細＆出撃 -->
+        <section class="camp-panel inventory-panel">
+          <div class="inventory-header">
+            <div class="inventory-title-row">
+              <h2 class="panel-title">🎒 装備ボックス (<span id="inv-count">0</span>)</h2>
+              <button id="btn-bulk-sell" class="pixel-btn tiny danger" title="未装備・未ロックのCommon/Uncommonを一括売却">🧹 不要装備を一括売却</button>
+            </div>
+            <div class="slot-filter" id="slot-filter">
+              <button class="filter-btn active" data-slot="all">すべて</button>
+              <button class="filter-btn" data-slot="weapon">武器</button>
+              <button class="filter-btn" data-slot="head">頭</button>
+              <button class="filter-btn" data-slot="body">胴</button>
+              <button class="filter-btn" data-slot="arms">腕</button>
+              <button class="filter-btn" data-slot="waist">腰</button>
+              <button class="filter-btn" data-slot="feet">足</button>
+            </div>
+          </div>
+
+          <div id="debug-wardrobe-bar" class="debug-wardrobe-bar hidden">
+            <span class="debug-badge">🧪 DEBUG 全衣装試着中</span>
+            <select id="debug-series-select" class="pixel-select debug-select"></select>
+            <button id="btn-debug-apply-series" class="pixel-btn tiny primary">👗 シリーズ着せ替え</button>
+            <button id="btn-debug-cycle-color" class="pixel-btn tiny gold">🎨 色違い</button>
+            <button id="btn-debug-unequip-all" class="pixel-btn tiny">👚 全解除</button>
+            <span class="debug-note">※クリックで即着せ替え／通常セーブ非保存</span>
+          </div>
+
+          <div class="inventory-body">
+            <div id="inventory-list" class="inventory-list">
+              <!-- JSでアイテムカードを生成 -->
+            </div>
+            <div id="item-detail" class="item-detail">
+              <p class="empty-hint">装備を選ぶと詳細・比較が表示されます</p>
+            </div>
+          </div>
+
+          <div class="sortie-bar">
+            <div class="stage-selector">
+              <label for="stage-select">出撃ステージ:</label>
+              <select id="stage-select" class="pixel-select"></select>
+              <span id="stage-desc" class="stage-desc"></span>
+            </div>
+            <button id="btn-sortie" class="pixel-btn primary large">⚔️ バトルへ出撃！</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- レベルアップ3択モーダル -->
+    <div id="levelup-modal" class="modal-backdrop hidden">
+      <div class="modal-card levelup-card">
+        <h2 class="modal-title">✨ LEVEL UP! ✨</h2>
+        <p class="modal-subtitle">一時強化を1つ選んでください</p>
+        <div id="levelup-choices" class="choice-list"></div>
+      </div>
+    </div>
+
+    <!-- 属性付与・合成3択モーダル -->
+    <div id="element-modal" class="modal-backdrop hidden">
+      <div class="modal-card element-card">
+        <h2 class="modal-title">🔮 属性覚醒！ 🔮</h2>
+        <p class="modal-subtitle">武器に付与・強化する属性を1つ選んでください（2属性の組み合わせで合成属性が解放！）</p>
+        <div id="element-choices" class="choice-list"></div>
+      </div>
+    </div>
+
+    <!-- リザルトモーダル -->
+    <div id="result-modal" class="modal-backdrop hidden">
+      <div class="modal-card result-card">
+        <h2 id="result-title" class="modal-title">STAGE CLEAR!</h2>
+        <p id="result-subtitle" class="modal-subtitle"></p>
+        <div id="result-summary" class="result-summary"></div>
+        <div class="result-loot-section">
+          <h3 class="panel-subtitle">🎁 持ち帰り装備</h3>
+          <div id="result-loot-list" class="result-loot-list"></div>
+        </div>
+        <div class="result-actions">
+          <button id="btn-result-camp" class="pixel-btn primary">🏠 拠点へ戻る</button>
+          <button id="btn-result-retry" class="pixel-btn">🔄 もう一度出撃</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 一時停止モーダル -->
+    <div id="pause-modal" class="modal-backdrop hidden">
+      <div class="modal-card pause-card">
+        <h2 class="modal-title">⏸ PAUSED</h2>
+        <p class="modal-subtitle">現在のステータスと取得中の属性を確認できます</p>
+        <div id="pause-stats" class="stats-grid pause-stats-box"></div>
+        <h3 class="panel-subtitle" style="margin-top:10px;">🔮 発動中の属性</h3>
+        <div id="pause-elements" class="pause-elements-list"></div>
+        <div class="result-actions" style="margin-top:14px;">
+          <button id="btn-pause-resume" class="pixel-btn primary">▶ バトル再開</button>
+          <button id="btn-pause-retreat" class="pixel-btn danger">🏠 戦利品を持って帰還</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 図鑑＆実績モーダル -->
+    <div id="codex-modal" class="modal-backdrop hidden">
+      <div class="modal-card codex-card">
+        <div class="codex-header">
+          <h2 class="modal-title">📖 図鑑 ＆ 実績</h2>
+          <button id="btn-close-codex" class="pixel-btn small">✕ 閉じる</button>
+        </div>
+        <div class="codex-tabs">
+          <button class="filter-btn active" data-codex-tab="elements">🔮 属性・合成レシピ</button>
+          <button class="filter-btn" data-codex-tab="items">👗 装備図鑑</button>
+          <button class="filter-btn" data-codex-tab="achievements">🏆 実績＆報酬</button>
+        </div>
+        <div id="codex-body" class="codex-body"></div>
+      </div>
+    </div>
+
+    <!-- 設定モーダル -->
+    <div id="settings-modal" class="modal-backdrop hidden">
+      <div class="modal-card settings-card">
+        <div class="codex-header">
+          <h2 class="modal-title">⚙️ 設定</h2>
+          <button id="btn-close-settings" class="pixel-btn small">✕ 閉じる</button>
+        </div>
+
+        <div class="settings-body">
+          <section class="settings-section">
+            <h3 class="panel-subtitle">🔊 サウンド設定</h3>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-row-label">BGM再生</div>
+                <div class="settings-row-desc">拠点・バトル中のBGMをオン/オフします</div>
+              </div>
+              <button id="btn-settings-bgm" class="pixel-btn small">🎵 BGM ON</button>
+            </div>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-row-label">サウンド全体（SE含む）</div>
+                <div class="settings-row-desc">効果音・BGMを含むすべての音声をオン/オフします</div>
+              </div>
+              <button id="btn-settings-mute" class="pixel-btn small">🔊 ON</button>
+            </div>
+            <div class="settings-slider-row">
+              <div class="settings-slider-head">
+                <label for="range-settings-bgm-vol" class="settings-row-label">BGM音量</label>
+                <span id="val-settings-bgm-vol" class="settings-slider-val">100%</span>
+              </div>
+              <input id="range-settings-bgm-vol" class="settings-range" type="range" min="0" max="100" step="1" value="100" />
+            </div>
+            <div class="settings-slider-row">
+              <div class="settings-slider-head">
+                <label for="range-settings-se-vol" class="settings-row-label">効果音（SE）音量</label>
+                <span id="val-settings-se-vol" class="settings-slider-val">100%</span>
+              </div>
+              <input id="range-settings-se-vol" class="settings-range" type="range" min="0" max="100" step="1" value="100" />
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <h3 class="panel-subtitle">💾 セーブデータ管理</h3>
+            <p class="settings-note">
+              現在のセーブデータを JSON ファイルやテキストとしてバックアップ・復元できます。
+            </p>
+            <div class="settings-btn-grid">
+              <button id="btn-export-file" class="pixel-btn small primary">📥 JSONファイルを保存</button>
+              <button id="btn-export-copy" class="pixel-btn small">📋 テキストをコピー</button>
+              <button id="btn-import-file" class="pixel-btn small gold">📤 JSONファイルから読込</button>
+              <button id="btn-import-text" class="pixel-btn small">📥 テキストからインポート</button>
+            </div>
+            <input id="input-import-file" type="file" accept=".json,application/json" class="hidden" />
+            <label for="settings-save-text" class="settings-textarea-label">セーブデータ JSON（コピー用 / 貼り付けインポート用）</label>
+            <textarea id="settings-save-text" class="settings-textarea" rows="5" spellcheck="false" placeholder="エクスポートしたJSONが表示されます。インポート時はここにJSONを貼り付けて「テキストからインポート」を押してください。"></textarea>
+            <div id="settings-status" class="settings-status hidden" role="status" aria-live="polite"></div>
+          </section>
+
+          <section class="settings-section danger-section">
+            <h3 class="panel-subtitle">⚠️ セーブデータ初期化</h3>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-row-label">データを最初からやり直す</div>
+                <div class="settings-row-desc">所持ゴールド・装備・図鑑・実績がすべて削除されます</div>
+              </div>
+              <button id="btn-reset-save" class="pixel-btn small danger" title="セーブデータ初期化">初期化</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

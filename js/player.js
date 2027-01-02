@@ -692,6 +692,9 @@ export class Player {
       if (exploded || p.traveled >= p.maxDist) {
         // 着弾小範囲爆発
         sound.playMagicBoom();
+        if (enemyMgr?.damageFieldPropsInRadius) {
+          enemyMgr.damageFieldPropsInRadius(p.x, p.y, p.splashRadius);
+        }
         this.effects.push({
           type: "boom",
           x: p.x,
@@ -785,9 +788,6 @@ export class Player {
     this.attackAnim = 1;
     this.swingSign *= -1;
     sound.playSlash(wt.attackType);
-    if (enemyMgr?.damageFieldPropsInRadius) {
-      enemyMgr.damageFieldPropsInRadius(this.x, this.y, reach + 18);
-    }
 
     // 攻撃発動時の属性効果（かまいたち・爆炎竜巻・疾風雷鳴など）
     if (this.elementSys) {
@@ -892,6 +892,9 @@ export class Player {
     // 3. 青龍偃月刀：周囲360°の大回転斬り
     if (weaponId === "dragon_guandao") {
       const spinRadius = Math.round(reach * 0.82);
+      if (enemyMgr?.damageFieldPropsInRadius) {
+        enemyMgr.damageFieldPropsInRadius(this.x, this.y, spinRadius);
+      }
       this.effects.push({
         type: "slash",
         weaponType: "greatsword",
@@ -936,6 +939,10 @@ export class Player {
     const isSpear = wt.attackType === "spear";
     const spearHalfWidth = isAngelRapier ? 26 : 22;
     const kbMult = isParasol ? 1.6 : 1.0;
+
+    if (enemyMgr?.damageFieldPropsInRadius) {
+      enemyMgr.damageFieldPropsInRadius(this.x, this.y, reach + 14, aimAngle, Math.max(halfArcRad, 0.45));
+    }
 
     // フリルパラソルランス：前方の敵弾を弾き消す優雅な風
     if (isParasol && enemyMgr && typeof enemyMgr.clearEnemyProjectilesInRadius === "function") {

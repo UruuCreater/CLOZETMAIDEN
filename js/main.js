@@ -31,7 +31,7 @@ import {
 import { Player, LEVELUP_UPGRADES } from "./player.js?v=0.2.0";
 import { EnemyManager } from "./enemy.js?v=0.2.0";
 import { ElementSystem } from "./elements.js?v=0.2.0";
-import { STAGES, buildEffectiveStage } from "./stages.js?v=0.2.0";
+import { STAGES, buildEffectiveStage, normalizeDifficulty, getLayeredThreadCost } from "./stages.js?v=0.2.0";
 import { sound, getBattleBgmTrack } from "./audio.js?v=0.2.0";
 import { loadSaveData, saveGameData, clearSaveData, exportSaveDataJson, parseAndValidateSaveData } from "./storage.js?v=0.2.0";
 import { GameUI, ACHIEVEMENTS, isAchievementUnlocked, getActiveAchievementPassives } from "./ui.js?v=0.2.0";
@@ -99,6 +99,87 @@ function registerDiscoveredItems(state, items) {
   return changed;
 }
 
+function registerEpicDiscoveredFromItems(state, items) {
+  if (!Array.isArray(state.epicDiscoveredItems)) state.epicDiscoveredItems = [];
+  const epicSet = new Set(state.epicDiscoveredItems);
+  const unlockedSet = new Set(Array.isArray(state.unlockedLayeredItems) ? state.unlockedLayeredItems : []);
+  const newlyEligible = [];
+  for (const it of items || []) {
+    if (!it || (it.rarity !== "epic" && it.rarity !== "legendary")) continue;
+    const key = getItemCodexKey(it);
+    if (!epicSet.has(key)) {
+      epicSet.add(key);
+      state.epicDiscoveredItems.push(key);
+      if (!unlockedSet.has(key)) {
+        newlyEligible.push(it.name);
+      }
+    }
+  }
+  return newlyEligible;
+}
+
+function getEpicDiscoveredKeySet(state = appState) {
+  const set = new Set(Array.isArray(state?.epicDiscoveredItems) ? state.epicDiscoveredItems : []);
+  for (const k of Array.isArray(state?.unlockedLayeredItems) ? state.unlockedLayeredItems : []) {
+    if (k) set.add(k);
+  }
+  for (const it of state?.inventory || []) {
+    if (it && (it.rarity === "epic" || it.rarity === "legendary")) {
+      set.add(getItemCodexKey(it));
+    }
+  }
+  return set;
+}
+
+function getUnlockedLayeredKeySet(state = appState) {
+  return new Set(Array.isArray(state?.unlockedLayeredItems) ? state.unlockedLayeredItems : []);
+}
+
+function unlockLayeredWithThread(slot, entryKey) {
+  if (DEBUG_MODE_ENABLED && debugActive) return;
+  if (!SLOTS.includes(slot) || typeof entryKey !== "string") return;
+  const discovered = getDiscoveredItemKeySet(appState);
+  if (!discovered.has(entryKey)) return;
+  const unlocked = getUnlockedLayeredKeySet(appState);
+  if (unlocked.has(entryKey)) return;
+  if (!getEpicDiscoveredKeySet(appState).has(entryKey)) {
+    ui.showGlobalToast("🔒 Epic以上を入手（または仕立て昇格）すると、幻影の糸で重ね着を作成できます", "info");
+    return;
+  }
+
+  const catalog = getItemCodexCatalog();
+  const entry = (catalog[slot] || []).find((e) => e.key === entryKey);
+  if (!entry) return;
+  const series = getItemSeries(entry);
+  const cost = getLayeredThreadCost(entry, series?.id || null);
+  const have = appState.mirageThreads || 0;
+  if (have < cost) {
+    ui.showGlobalToast(`🧵 幻影の糸が不足しています（必要: ${cost} / 所持: ${have}）`, "info");
+    return;
+  }
+
+  ui.openConfirmModal({
+    title: "🧵 重ね着作成の確認",
+    message: `「${entry.name}」の重ね着を作成しますか？`,
+    note: `🧵 幻影の糸を ${cost} 個消費します（所持: ${have} → ${have - cost}）`,
+    confirmLabel: `🧵 糸×${cost} で作成`,
+    onConfirm: () => {
+      if ((appState.mirageThreads || 0) < cost) return;
+      if (!Array.isArray(appState.unlockedLayeredItems)) appState.unlockedLayeredItems = [];
+      if (appState.unlockedLayeredItems.includes(entryKey)) return;
+      appState.mirageThreads -= cost;
+      appState.unlockedLayeredItems.push(entryKey);
+      sound.playChest();
+      persist();
+      renderActiveCamp();
+      if (ui.isCodexModalOpen()) {
+        ui.renderCodex(appState, spriteCache);
+      }
+      ui.showGlobalToast(`✨ 「${entry.name}」の重ね着を作成しました！`);
+    },
+  });
+}
+
 // ==================== セーブ・装備ヘルパー ====================
 function initAppState() {
   const loaded = loadSaveData();
@@ -117,6 +198,9 @@ function initAppState() {
       presets: Array.isArray(loaded.presets) ? loaded.presets : [null, null, null],
       discoveredElements: Array.isArray(loaded.discoveredElements) ? loaded.discoveredElements : [],
       discoveredItems: Array.isArray(loaded.discoveredItems) ? loaded.discoveredItems : [],
+      mirageThreads: Math.max(0, Math.floor(Number(loaded.mirageThreads) || 0)),
+      epicDiscoveredItems: Array.isArray(loaded.epicDiscoveredItems) ? [...loaded.epicDiscoveredItems] : [],
+      unlockedLayeredItems: Array.isArray(loaded.unlockedLayeredItems) ? [...loaded.unlockedLayeredItems] : [],
       layered: normalizeLayeredMap(loaded.layered),
       career: {
         totalKills: loaded.career?.totalKills || 0,
@@ -147,7 +231,8 @@ function initAppState() {
       bgmVolume: typeof loaded.bgmVolume === "number" && Number.isFinite(loaded.bgmVolume) ? Math.max(0, Math.min(1, loaded.bgmVolume)) : 1,
       seVolume: typeof loaded.seVolume === "number" && Number.isFinite(loaded.seVolume) ? Math.max(0, Math.min(1, loaded.seVolume)) : 1,
       showReachCircle: loaded.showReachCircle ?? true,
-      hardMode: Boolean(loaded.hardMode),
+      difficulty: normalizeDifficulty(loaded.difficulty ?? loaded.hardMode),
+      hardMode: normalizeDifficulty(loaded.difficulty ?? loaded.hardMode) === "hard",
       clearedHardStages: Array.isArray(loaded.clearedHardStages) ? loaded.clearedHardStages : [],
     };
     const cleanedLegacy = cleanupLegacyDefaultArmor(appState);
@@ -172,7 +257,27 @@ function initAppState() {
       }
     }
     const addedDiscovered = registerDiscoveredItems(appState, appState.inventory);
-    if (cleanedLegacy || addedDiscovered || repairedEquipped) {
+    // 既存セーブ保護：所持中のEpic以上は作成権利のみ登録、既に重ね着設定済みのアイテムのみ解放済みへ保護移行
+    const addedEpicFromInv = registerEpicDiscoveredFromItems(appState, appState.inventory).length > 0;
+    let addedLayeredFromEq = false;
+    const ulSet = new Set(appState.unlockedLayeredItems);
+    const epSet = new Set(appState.epicDiscoveredItems);
+    for (const slot of SLOTS) {
+      const l = appState.layered?.[slot];
+      if (l && typeof l === "object" && l.key) {
+        if (!ulSet.has(l.key)) {
+          ulSet.add(l.key);
+          appState.unlockedLayeredItems.push(l.key);
+          addedLayeredFromEq = true;
+        }
+        if (!epSet.has(l.key)) {
+          epSet.add(l.key);
+          appState.epicDiscoveredItems.push(l.key);
+          addedLayeredFromEq = true;
+        }
+      }
+    }
+    if (cleanedLegacy || addedDiscovered || repairedEquipped || addedEpicFromInv || addedLayeredFromEq) {
       persist();
     }
   } else {
@@ -188,6 +293,9 @@ function initAppState() {
       presets: [null, null, null],
       discoveredElements: [],
       discoveredItems: [],
+      mirageThreads: 0,
+      epicDiscoveredItems: [],
+      unlockedLayeredItems: [],
       layered: normalizeLayeredMap(null),
       career: {
         totalKills: 0,
@@ -214,6 +322,7 @@ function initAppState() {
       bgmVolume: 1,
       seVolume: 1,
       showReachCircle: true,
+      difficulty: "normal",
       hardMode: false,
       clearedHardStages: [],
     };
@@ -316,7 +425,7 @@ function getVisualItemsMap(state = getActiveState()) {
   if (DEBUG_MODE_ENABLED && debugActive) return realMap;
 
   const layered = state.layered || {};
-  const discovered = getDiscoveredItemKeySet(state);
+  const unlockedLayered = getUnlockedLayeredKeySet(state);
   const catalog = getItemCodexCatalog();
   const visual = { ...realMap };
 
@@ -327,7 +436,7 @@ function getVisualItemsMap(state = getActiveState()) {
       visual[slot] = null;
       continue;
     }
-    if (typeof setting === "object" && setting.key && discovered.has(setting.key)) {
+    if (typeof setting === "object" && setting.key && unlockedLayered.has(setting.key)) {
       const entry = (catalog[slot] || []).find((e) => e.key === setting.key);
       if (entry) {
         const pals = entry.palettes && entry.palettes.length > 0 ? entry.palettes : [entry.palette];
@@ -560,10 +669,15 @@ const ui = new GameUI({
         if (!applyItemSynthesize(item)) return;
         appState.inventory = appState.inventory.filter((it) => !removeIds.has(it.id));
         appState.gold -= cost;
+        const newlyEligible = registerEpicDiscoveredFromItems(appState, [item]);
         sound.playChest();
         persist();
         renderActiveCamp();
-        ui.showGlobalToast(`🧵 ${item.name} が ${nextRar.label} に昇格しました！`);
+        ui.showGlobalToast(
+          newlyEligible.length > 0
+            ? `🧵 ${item.name} が ${nextRar.label} に昇格！ 重ね着の作成が可能になりました！`
+            : `🧵 ${item.name} が ${nextRar.label} に昇格しました！`
+        );
       },
     });
   },
@@ -615,6 +729,10 @@ const ui = new GameUI({
     if (!item) return;
     const key = getItemCodexKey(item);
     registerDiscoveredItems(appState, [item]);
+    if (!getUnlockedLayeredKeySet(appState).has(key)) {
+      unlockLayeredWithThread(item.slot, key);
+      return;
+    }
     if (!appState.layered) appState.layered = normalizeLayeredMap(null);
     const cur = appState.layered[item.slot];
     if (cur && typeof cur === "object" && cur.key === key) {
@@ -647,14 +765,14 @@ const ui = new GameUI({
     const item = appState.inventory.find((i) => i.id === itemId);
     const series = getItemSeries(item);
     if (!series) return;
-    const discovered = getDiscoveredItemKeySet(appState);
+    const unlockedLayered = getUnlockedLayeredKeySet(appState);
     const catalog = getItemCodexCatalog();
     if (!appState.layered) appState.layered = normalizeLayeredMap(null);
     let applied = 0;
     for (const slot of ["head", "body", "arms", "waist", "feet"]) {
       const spriteId = series.parts[slot];
       if (!spriteId) continue;
-      const entry = (catalog[slot] || []).find((e) => e.spriteId === spriteId && discovered.has(e.key));
+      const entry = (catalog[slot] || []).find((e) => e.spriteId === spriteId && unlockedLayered.has(e.key));
       if (entry) {
         appState.layered[slot] = { key: entry.key, paletteIndex: 0 };
         applied += 1;
@@ -689,12 +807,12 @@ const ui = new GameUI({
     if (!appState.career.usedHairThemes.includes(theme.id)) {
       appState.career.usedHairThemes.push(theme.id);
     }
-    const discovered = getDiscoveredItemKeySet(appState);
+    const unlockedLayered = getUnlockedLayeredKeySet(appState);
     const catalog = getItemCodexCatalog();
     if (!appState.layered) appState.layered = normalizeLayeredMap(null);
     let count = 0;
     for (const slot of ["head", "body", "arms", "waist", "feet"]) {
-      const candidates = (catalog[slot] || []).filter((e) => discovered.has(e.key));
+      const candidates = (catalog[slot] || []).filter((e) => unlockedLayered.has(e.key));
       if (candidates.length > 0) {
         const entry = pick(candidates);
         const palCount = entry.palettes?.length || 1;
@@ -707,7 +825,11 @@ const ui = new GameUI({
     rebuildPlayerSprite();
     persist();
     renderActiveCamp();
-    ui.showGlobalToast(`🎲 おまかせコーデ（髪色: ${theme.name}）を適用しました！`);
+    ui.showGlobalToast(
+      count > 0
+        ? `🎲 おまかせコーデ（髪色: ${theme.name}）を適用しました！`
+        : `🎲 髪色を ${theme.name} に変更しました！（重ね着解放すると衣装も自動選択されます）`
+    );
   },
   onMarkItemSeen: (itemId) => {
     const st = getActiveState();
@@ -726,7 +848,10 @@ const ui = new GameUI({
     const hardAllowed = (DEBUG_MODE_ENABLED && debugActive) || (appState.clearedStages?.length || 0) >= 1;
     if (!hardAllowed) return;
     const st = getActiveState();
-    st.hardMode = !st.hardMode;
+    const cur = normalizeDifficulty(st.difficulty ?? st.hardMode);
+    const next = cur === "normal" ? "hard" : cur === "hard" ? "endless" : "normal";
+    st.difficulty = next;
+    st.hardMode = next === "hard";
     sound.playEquip();
     persist();
     renderActiveCamp();
@@ -784,6 +909,9 @@ const ui = new GameUI({
   onRenderCodex: () => {
     ui.renderCodex(appState, spriteCache);
   },
+  onUnlockLayeredItem: (slot, entryKey) => {
+    unlockLayeredWithThread(slot, entryKey);
+  },
   onSetLayeredItem: (slot, entryKey, paletteIndex = 0) => {
     if (!SLOTS.includes(slot)) return;
     if (!appState.layered) appState.layered = normalizeLayeredMap(null);
@@ -793,8 +921,8 @@ const ui = new GameUI({
       appState.layered[slot] = "__hide__";
       appState.career.usedLayered = true;
     } else {
-      const discovered = getDiscoveredItemKeySet(appState);
-      if (!discovered.has(entryKey)) return;
+      const unlockedLayered = getUnlockedLayeredKeySet(appState);
+      if (!unlockedLayered.has(entryKey)) return;
       appState.layered[slot] = { key: entryKey, paletteIndex: Number(paletteIndex) || 0, dyedHex: null };
       appState.career.usedLayered = true;
     }
@@ -926,8 +1054,12 @@ const ui = new GameUI({
     appState.inventory.push(item);
     appState.career.shopBuys = (appState.career.shopBuys || 0) + 1;
     registerDiscoveredItems(appState, [item]);
+    const newlyEligible = registerEpicDiscoveredFromItems(appState, [item]);
     persist();
     renderActiveCamp();
+    if (newlyEligible.length > 0) {
+      ui.showGlobalToast(`🧵 重ね着作成可能: ${newlyEligible.join(" / ")}（幻影の糸で作成できます）`);
+    }
     const result = { item, isNew };
     ui.renderShopModal(appState, { lastResult: result });
     sound.init();
@@ -1183,7 +1315,8 @@ function startBattle(stageIndex) {
   currentStageIndex = Math.max(0, Math.min(STAGES.length - 1, stageIndex));
   const stNow = getActiveState();
   const hardAllowed = (DEBUG_MODE_ENABLED && debugActive) || (appState.clearedStages?.length || 0) >= 1;
-  const stage = buildEffectiveStage(STAGES[currentStageIndex], Boolean(stNow.hardMode && hardAllowed));
+  const difficulty = hardAllowed ? normalizeDifficulty(stNow.difficulty ?? stNow.hardMode) : "normal";
+  const stage = buildEffectiveStage(STAGES[currentStageIndex], difficulty);
   currentBattleStage = stage;
   sound.playBgm(getBattleBgmTrack(stage));
   if (!(DEBUG_MODE_ENABLED && debugActive)) {
@@ -1346,13 +1479,16 @@ function finishBattle(cleared) {
 
   // 戦利品を反映＆セーブ（デバッグ試着中は通常セーブデータを変更しない）
   let newlyUnlockedStage = null;
+  let newlyUnlockedLayered = [];
   if (!(DEBUG_MODE_ENABLED && debugActive)) {
     for (const it of enemyMgr.lootEarned) {
       if (it) it.isNew = true;
     }
     appState.gold += enemyMgr.goldEarned;
+    appState.mirageThreads = (appState.mirageThreads || 0) + (enemyMgr.threadsEarned || 0);
     appState.inventory.push(...enemyMgr.lootEarned);
     registerDiscoveredItems(appState, enemyMgr.lootEarned);
+    newlyUnlockedLayered = registerEpicDiscoveredFromItems(appState, enemyMgr.lootEarned);
     appState.career.totalKills = (appState.career.totalKills || 0) + enemyMgr.kills;
     appState.career.bossKills = (appState.career.bossKills || 0) + (enemyMgr.bossKills || 0);
     appState.career.battlesPlayed = (appState.career.battlesPlayed || 0) + 1;
@@ -1399,6 +1535,8 @@ function finishBattle(cleared) {
     elapsedTime: battleElapsed,
     kills: enemyMgr.kills,
     gold: enemyMgr.goldEarned,
+    threads: enemyMgr.threadsEarned || 0,
+    newlyUnlockedLayered,
     loot: enemyMgr.lootEarned,
     state: appState,
     canManageLoot: !(DEBUG_MODE_ENABLED && debugActive),
@@ -1406,6 +1544,7 @@ function finishBattle(cleared) {
     newlyUnlockedStage,
     battleReport,
     isHard: Boolean(stage.isHard),
+    isEndless: Boolean(stage.isEndless),
   });
 }
 
@@ -1638,6 +1777,50 @@ function drawBackgroundTiles(camX, camY, stage) {
           ctx.fillRect(wx + 20, wy + 18, 4, 4);
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(wx + 21, wy + 19, 2, 2);
+        }
+      } else if (stage.theme === "beach") {
+        // 常夏のサンゴビーチ（砂浜＋浅瀬の波ライン・サンゴ・貝殻）
+        if (Math.abs((col + row) % 7) === 0 && h < 42) {
+          ctx.fillStyle = "rgba(56, 189, 248, 0.36)";
+          ctx.fillRect(wx, wy + 18, tileSize, 12);
+          ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
+          ctx.fillRect(wx + 6, wy + 16, 18, 3);
+        } else if (h < 12) {
+          // サンゴ・貝殻ドット
+          ctx.fillStyle = h % 2 === 0 ? tc.detail1 : "#fff7ed";
+          ctx.fillRect(wx + 16, wy + 20, 6, 5);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(wx + 18, wy + 21, 2, 2);
+        } else if (h < 20) {
+          // 砂のきらめき・ヒトデ小ドット
+          ctx.fillStyle = tc.detail2;
+          ctx.fillRect(wx + 28, wy + 14, 4, 4);
+        }
+      } else if (stage.theme === "volcano") {
+        // 紅蓮の溶岩神殿（黒曜石タイル＋脈打つ溶岩亀裂・火の粉）
+        if (h < 14) {
+          ctx.fillStyle = tc.accent1;
+          ctx.fillRect(wx + 6, wy + 6, 36, 36);
+          ctx.fillStyle = tc.detail1;
+          ctx.fillRect(wx + 10, wy + 22, 16, 3);
+          ctx.fillRect(wx + 22, wy + 22, 3, 12);
+          ctx.fillStyle = tc.detail2;
+          ctx.fillRect(wx + 14, wy + 23, 6, 1);
+        } else if (h < 24) {
+          ctx.fillStyle = h % 2 === 0 ? tc.detail1 : tc.detail2;
+          ctx.fillRect(wx + 22, wy + 16, 4, 4);
+        }
+      } else if (stage.theme === "closet") {
+        // 夢幻のクロゼット回廊（チェック床＋金飾り・薔薇・光粒）
+        if (h < 15) {
+          ctx.strokeStyle = "rgba(251, 191, 36, 0.25)";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(wx + 6, wy + 6, tileSize - 12, tileSize - 12);
+        } else if (h < 24) {
+          ctx.fillStyle = h % 2 === 0 ? tc.detail2 : tc.detail1;
+          ctx.fillRect(wx + 20, wy + 18, 6, 6);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(wx + 22, wy + 20, 2, 2);
         }
       } else {
         // はじまりの草原

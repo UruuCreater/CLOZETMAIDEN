@@ -31,7 +31,7 @@ import {
 import { CHAR_W, CHAR_H, WALK_FRAME_COUNT, WALK_ANIM_FPS, HAIR_THEMES, getItemIconDataUrl } from "./sprites.js?v=0.2.0";
 import { BASE_ELEMENTS, FUSION_ELEMENTS, ULTIMATE_ELEMENTS, ALL_ELEMENTS } from "./elements.js?v=0.2.0";
 import { calculateEquipmentStats } from "./player.js?v=0.2.0";
-import { STAGES } from "./stages.js?v=0.2.0";
+import { STAGES, normalizeDifficulty, getLayeredThreadCost } from "./stages.js?v=0.2.0";
 
 function getDiscoveredItemCount(st) {
   const set = new Set(st?.discoveredItems || []);
@@ -195,9 +195,57 @@ export const ACHIEVEMENTS = [
     },
   },
   {
+    id: "clear_s4",
+    title: "星屑の開拓者",
+    desc: "Stage 4「星屑の聖域」をクリアする",
+    reward: 700,
+    passive: { label: "攻撃力 +10 / 経験値 +8%", stats: { atk: 10, expBonus: 0.08 } },
+    check: (st) => (st.clearedStages || []).includes("astral_sanctuary"),
+  },
+  {
+    id: "clear_s5",
+    title: "常夏のマーメイド",
+    desc: "Stage 5「常夏のサンゴビーチ」をクリアする",
+    reward: 850,
+    passive: { label: "移動速度 +12 / 回避率 +4%", stats: { moveSpeed: 12, dodge: 0.04 } },
+    check: (st) => (st.clearedStages || []).includes("coral_beach"),
+  },
+  {
+    id: "clear_s6",
+    title: "紅蓮の征服者",
+    desc: "Stage 6「紅蓮の溶岩神殿」をクリアする",
+    reward: 1100,
+    passive: { label: "攻撃力 +15 / クリ率 +5%", stats: { atk: 15, critRate: 0.05 } },
+    check: (st) => (st.clearedStages || []).includes("lava_temple"),
+  },
+  {
+    id: "clear_s7",
+    title: "夢幻の鏡姫",
+    desc: "Stage 7「夢幻のクロゼット回廊」をクリアする",
+    reward: 1500,
+    passive: { label: "攻撃力 +12% / 最大HP +45", stats: { atkPct: 0.12, maxHp: 45 } },
+    check: (st) => (st.clearedStages || []).includes("dream_closet"),
+  },
+  {
+    id: "clear_all_stages",
+    title: "七界のクロゼット制覇",
+    desc: "Stage 1〜7 をすべてクリアする",
+    reward: 2000,
+    passive: { label: "攻撃力 +15% / 最大HP +60 / 獲得ゴールド +15%", stats: { atkPct: 0.15, maxHp: 60, goldBonus: 0.15 } },
+    check: (st) =>
+      ["meadow", "twilight_forest", "crystal_cave", "astral_sanctuary", "coral_beach", "lava_temple", "dream_closet"].every((id) =>
+        (st.clearedStages || []).includes(id)
+      ),
+    progress: (st) => {
+      const ids = ["meadow", "twilight_forest", "crystal_cave", "astral_sanctuary", "coral_beach", "lava_temple", "dream_closet"];
+      const cnt = ids.filter((id) => (st.clearedStages || []).includes(id)).length;
+      return `${cnt} / 7`;
+    },
+  },
+  {
     id: "endless_180",
     title: "星屑の旅人",
-    desc: "Stage 4（エンドレス）で3分（180秒）以上生存する",
+    desc: "難易度エンドレスで3分（180秒）以上生存する",
     reward: 800,
     passive: { label: "最大HP +25 / 攻撃力 +6 / 防御力 +3", stats: { maxHp: 25, atk: 6, def: 3 } },
     check: (st) => (st.career?.endlessBestSec || 0) >= 180,
@@ -206,7 +254,7 @@ export const ACHIEVEMENTS = [
   {
     id: "endless_360",
     title: "星海の超越者",
-    desc: "Stage 4（エンドレス）で6分（360秒）以上生存する",
+    desc: "難易度エンドレスで6分（360秒）以上生存する",
     reward: 1200,
     passive: { label: "攻撃力 +12% / 最大HP +35", stats: { atkPct: 0.12, maxHp: 35 } },
     check: (st) => (st.career?.endlessBestSec || 0) >= 360,
@@ -215,7 +263,7 @@ export const ACHIEVEMENTS = [
   {
     id: "endless_600",
     title: "永遠の星詠み",
-    desc: "Stage 4（エンドレス）で10分（600秒）以上生存する",
+    desc: "難易度エンドレスで10分（600秒）以上生存する",
     reward: 2000,
     passive: { label: "最大HP +50 / 防御力 +6 / 攻撃速度 +10%", stats: { maxHp: 50, def: 6, attackSpeed: 0.1 } },
     check: (st) => (st.career?.endlessBestSec || 0) >= 600,
@@ -519,6 +567,7 @@ export class GameUI {
     this.previewCtx = this.previewCanvas.getContext("2d");
 
     this.elCampGold = document.getElementById("camp-gold");
+    this.elCampThreads = document.getElementById("camp-threads");
     this.elHairPicker = document.getElementById("hair-picker");
     this.elPresetBar = document.getElementById("preset-bar");
     this.elCodexBadge = document.getElementById("codex-badge");
@@ -576,6 +625,7 @@ export class GameUI {
     this.elHudKills = document.getElementById("hud-kills");
     this.elHudGold = document.getElementById("hud-gold");
     this.elHudChests = document.getElementById("hud-chests");
+    this.elHudThreads = document.getElementById("hud-threads");
     this.elBossWrap = document.getElementById("boss-bar-wrap");
     this.elBossName = document.getElementById("boss-name");
     this.elBossHpBar = document.getElementById("boss-hp-bar");
@@ -1351,6 +1401,7 @@ export class GameUI {
     const isDebug = Boolean(opts.debugActive);
     this.debugActive = isDebug;
     this.elCampGold.textContent = state.gold.toLocaleString();
+    if (this.elCampThreads) this.elCampThreads.textContent = (state.mirageThreads || 0).toLocaleString();
     this.elInvCount.textContent = state.inventory.length;
     this.elBulkSellGroup?.classList.toggle("hidden", isDebug);
     this.elShopBtn?.classList.toggle("hidden", isDebug);
@@ -1436,14 +1487,17 @@ export class GameUI {
       this.elStageSelect.value = String(Math.max(0, Math.min(state.unlockedStageIndex, state.lastStageIndex)));
     }
     const hardUnlocked = isDebug || (state.clearedStages?.length || 0) >= 1;
-    const isHardOn = Boolean(state.hardMode && hardUnlocked);
-    this._lastHardMode = isHardOn;
+    const diff = hardUnlocked ? normalizeDifficulty(state.difficulty ?? state.hardMode) : "normal";
+    this._lastDifficulty = diff;
+    this._lastHardMode = diff === "hard";
     if (this.elHardToggleBtn) {
       this.elHardToggleBtn.classList.toggle("hidden", !hardUnlocked);
-      this.elHardToggleBtn.textContent = isHardOn ? "🔥 ハード ON" : "難易度: 通常";
-      this.elHardToggleBtn.classList.toggle("danger", isHardOn);
+      this.elHardToggleBtn.textContent =
+        diff === "hard" ? "🔥 ハード ON" : diff === "endless" ? "∞ エンドレス" : "難易度: 通常";
+      this.elHardToggleBtn.classList.toggle("danger", diff === "hard");
+      this.elHardToggleBtn.classList.toggle("endless", diff === "endless");
     }
-    this.updateStageDesc(isHardOn);
+    this.updateStageDesc(diff);
 
     // 2. 装備中スロット6部位
     this.elEquippedSlots.innerHTML = "";
@@ -1751,22 +1805,29 @@ export class GameUI {
         `
         : "";
     const curItemKey = getItemCodexKey(item);
+    const unlockedLayeredSet = new Set(Array.isArray(state.unlockedLayeredItems) ? state.unlockedLayeredItems : []);
+    const epicDiscoveredSet = new Set(Array.isArray(state.epicDiscoveredItems) ? state.epicDiscoveredItems : []);
+    for (const k of unlockedLayeredSet) epicDiscoveredSet.add(k);
+    for (const it of state.inventory || []) {
+      if (it && (it.rarity === "epic" || it.rarity === "legendary")) epicDiscoveredSet.add(getItemCodexKey(it));
+    }
+    const isLayeredUnlocked = unlockedLayeredSet.has(curItemKey);
+    const isEpicDiscovered = epicDiscoveredSet.has(curItemKey);
+    const layeredThreadCost = getLayeredThreadCost(item, itemSeries?.id || null);
     const isCurrentlyLayered =
       !isDebug &&
       state.layered?.[item.slot] &&
       typeof state.layered[item.slot] === "object" &&
       state.layered[item.slot].key === curItemKey;
 
-    // シリーズ一括重ね着可能数（図鑑登録済みパーツ数）
+    // シリーズ一括重ね着可能数（重ね着解放済みパーツ数）
     let seriesLayeredCount = 0;
     if (!isDebug && itemSeries) {
-      const discoveredSet = new Set(state.discoveredItems || []);
-      for (const it of state.inventory || []) if (it) discoveredSet.add(getItemCodexKey(it));
       const catalog = getItemCodexCatalog();
       for (const s of ["head", "body", "arms", "waist", "feet"]) {
         const sid = itemSeries.parts[s];
         if (!sid) continue;
-        if ((catalog[s] || []).some((e) => e.spriteId === sid && discoveredSet.has(e.key))) {
+        if ((catalog[s] || []).some((e) => e.spriteId === sid && unlockedLayeredSet.has(e.key))) {
           seriesLayeredCount += 1;
         }
       }
@@ -1844,14 +1905,22 @@ export class GameUI {
         }
         ${
           !isDebug
-            ? `<button id="btn-detail-layered" class="pixel-btn small layered-btn">
-                ${isCurrentlyLayered ? "✨ 重ね着を解除" : "✨ この見た目だけ重ね着"}
-              </button>
-              ${
-                seriesLayeredCount >= 2
-                  ? `<button id="btn-detail-layered-series" class="pixel-btn small">👗 ${itemSeries.name}を一括重ね着（${seriesLayeredCount}部位）</button>`
-                  : ""
-              }`
+            ? isLayeredUnlocked
+              ? `<button id="btn-detail-layered" class="pixel-btn small layered-btn">
+                  ${isCurrentlyLayered ? "✨ 重ね着を解除" : "✨ この見た目だけ重ね着"}
+                </button>`
+              : isEpicDiscovered
+                ? `<button id="btn-detail-layered" class="pixel-btn small layered-unlock-btn" ${(state.mirageThreads || 0) < layeredThreadCost ? "disabled" : ""}>
+                    🧵 糸×${layeredThreadCost} で重ね着作成
+                  </button>`
+                : `<button id="btn-detail-layered" class="pixel-btn small layered-unlock-btn" disabled>
+                    🔒 重ね着作成はEpic以上で解放（🧵×${layeredThreadCost}）
+                  </button>`
+            : ""
+        }
+        ${
+          !isDebug && seriesLayeredCount >= 2
+            ? `<button id="btn-detail-layered-series" class="pixel-btn small">👗 ${itemSeries.name}を一括重ね着（${seriesLayeredCount}部位）</button>`
             : ""
         }
         ${
@@ -1914,21 +1983,360 @@ export class GameUI {
     document.getElementById("btn-detail-sell")?.addEventListener("click", () => this.cb.onSellItem(item.id));
   }
 
-  updateStageDesc(isHard = null) {
-    const hardOn = isHard === null ? Boolean(this._lastHardMode) : Boolean(isHard);
+  updateStageDesc(difficulty = null) {
+    const mode = difficulty === null ? this._lastDifficulty || "normal" : normalizeDifficulty(difficulty);
     const idx = Number(this.elStageSelect.value) || 0;
     const st = STAGES[idx] || STAGES[0];
     const seriesNames = (st.dropSeries || [])
       .map((sid) => EQUIPMENT_SERIES.find((s) => s.id === sid)?.name)
       .filter(Boolean);
-    const hardLine = hardOn
-      ? `<br/><span style="color:#fda4af;font-size:11px;font-weight:700;">🔥 HARD: 敵強化（HP×1.65/ATK×1.35） ・ 獲得G×1.6 ・ 高レア率UP</span>`
-      : "";
+    const diffLine =
+      mode === "hard"
+        ? `<br/><span style="color:#fda4af;font-size:11px;font-weight:700;">🔥 HARD: 敵強化（HP×1.65/ATK×1.35） ・ 獲得G×1.6 ・ 高レア率UP</span>`
+        : mode === "endless"
+          ? `<br/><span style="color:#d8b4fe;font-size:11px;font-weight:700;">∞ ENDLESS: 歴代ボスが90秒ごとに連続降臨 ・ 獲得G×1.35 ・ 高レア率UP</span>`
+          : "";
     if (seriesNames.length > 0) {
-      this.elStageDesc.innerHTML = `${st.desc}${hardLine}<br/><span style="color:#fde047;font-size:11px;">🎁 注目ドロップ: ${seriesNames.join(" / ")}</span>`;
+      this.elStageDesc.innerHTML = `${st.desc}${diffLine}<br/><span style="color:#fde047;font-size:11px;">🎁 注目ドロップ: ${seriesNames.join(" / ")}</span>`;
     } else {
-      this.elStageDesc.innerHTML = `${st.desc}${hardLine}`;
+      this.elStageDesc.innerHTML = `${st.desc}${diffLine}`;
     }
+  }
+
+  // 拠点プレビュー用：ダークロマンティック・ブティック調クローゼット背景のオフスクリーンキャッシュ
+  getClosetBackdropCanvas(w, h) {
+    if (this._closetBackdrop && this._closetBackdrop.width === w && this._closetBackdrop.height === h) {
+      return this._closetBackdrop;
+    }
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d");
+    const sx = w / 240;
+    const sy = h / 180;
+    g.save();
+    g.scale(sx, sy);
+
+    const floorY = 146;
+
+    // 1. 深紫の縦ストライプ壁紙
+    g.fillStyle = "#2a1b3d";
+    g.fillRect(0, 0, 240, floorY);
+    g.fillStyle = "#312047";
+    for (let x = 0; x < 240; x += 12) {
+      g.fillRect(x, 0, 6, floorY);
+    }
+    // 壁紙のさりげないひし形ドット模様
+    g.fillStyle = "rgba(253, 224, 71, 0.05)";
+    for (let y = 26; y < floorY - 8; y += 22) {
+      for (let x = 9; x < 240; x += 24) {
+        const ox = ((y / 22) | 0) % 2 === 0 ? 0 : 12;
+        g.fillRect(x + ox, y, 2, 2);
+      }
+    }
+
+    // 上端モールディング＋金細ライン
+    g.fillStyle = "#4d2c3f";
+    g.fillRect(0, 0, 240, 12);
+    g.fillStyle = "#351b2b";
+    g.fillRect(0, 10, 240, 2);
+    g.fillStyle = "#d4a359";
+    g.fillRect(0, 12, 240, 1.5);
+
+    // 巾木（壁と床の境目）
+    g.fillStyle = "#46283a";
+    g.fillRect(0, floorY - 6, 240, 6);
+    g.fillStyle = "#b5894b";
+    g.fillRect(0, floorY - 6, 240, 1);
+
+    // 2. 左側クローゼット・ハンガーラック (x=12..66)
+    g.fillStyle = "#22142d";
+    g.fillRect(14, 15, 50, floorY - 21);
+    // 木枠
+    g.fillStyle = "#4d2c3f";
+    g.fillRect(12, 13, 3, floorY - 19);
+    g.fillRect(63, 13, 3, floorY - 19);
+    g.fillRect(12, 13, 54, 3);
+    g.fillRect(14, 33, 50, 3); // 上段棚板
+    g.fillStyle = "#7a4962";
+    g.fillRect(14, 33, 50, 1);
+
+    // 上段ハットボックス（ピンク＆クリーム）
+    g.fillStyle = "#be6a8f";
+    g.fillRect(18, 21, 20, 12);
+    g.fillStyle = "#f2a7c3";
+    g.fillRect(17, 19, 22, 4);
+    g.fillStyle = "#fde047";
+    g.fillRect(27, 19, 2, 14);
+    g.fillStyle = "#d9c2a3";
+    g.fillRect(42, 23, 17, 10);
+    g.fillStyle = "#f3e4cd";
+    g.fillRect(41, 21, 19, 3);
+    g.fillStyle = "#f472b6";
+    g.fillRect(49, 21, 2, 12);
+
+    // ゴールドハンガーポール
+    g.fillStyle = "#d4a359";
+    g.fillRect(15, 42, 48, 2.5);
+    g.fillStyle = "#fef08a";
+    g.fillRect(15, 42, 48, 0.8);
+
+    // 吊り下げ衣装4着（落ち着いたブティック配色）
+    const garments = [
+      { x: 18, w: 10, h: 66, top: "#9e4d73", bot: "#6d2f51", flare: 3, skirt: true },
+      { x: 30, w: 9, h: 46, top: "#4f7fa3", bot: "#355878", flare: 1, skirt: false },
+      { x: 41, w: 10, h: 58, top: "#7255a3", bot: "#4d3573", flare: 2, skirt: true },
+      { x: 52, w: 9, h: 44, top: "#cbbca8", bot: "#9c8d7a", flare: 1, skirt: false },
+    ];
+    for (const gm of garments) {
+      const cx = gm.x + gm.w / 2;
+      // ハンガーフック
+      g.strokeStyle = "#d4a359";
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(cx, 43);
+      g.lineTo(cx, 46);
+      g.lineTo(gm.x + 1, 50);
+      g.moveTo(cx, 46);
+      g.lineTo(gm.x + gm.w - 1, 50);
+      g.stroke();
+
+      // 服シルエット
+      const gr = g.createLinearGradient(0, 49, 0, 49 + gm.h);
+      gr.addColorStop(0, gm.top);
+      gr.addColorStop(1, gm.bot);
+      g.fillStyle = gr;
+      g.beginPath();
+      g.moveTo(gm.x + 1, 49);
+      g.lineTo(gm.x + gm.w - 1, 49);
+      g.lineTo(gm.x + gm.w + gm.flare, 49 + gm.h);
+      g.lineTo(gm.x - gm.flare, 49 + gm.h);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "rgba(18, 10, 28, 0.55)";
+      g.lineWidth = 1;
+      g.stroke();
+
+      if (gm.skirt) {
+        g.fillStyle = "rgba(255, 255, 255, 0.16)";
+        g.fillRect(gm.x + 2, 65, gm.w - 4, 2);
+      }
+    }
+
+    // 3. 右側飾り棚 (x=174..228)
+    g.fillStyle = "#22142d";
+    g.fillRect(176, 15, 50, floorY - 21);
+    g.fillStyle = "#4d2c3f";
+    g.fillRect(174, 13, 3, floorY - 19);
+    g.fillRect(225, 13, 3, floorY - 19);
+    g.fillRect(174, 13, 54, 3);
+    for (const syPos of [48, 86, 120]) {
+      g.fillRect(176, syPos, 50, 3);
+      g.fillStyle = "#7a4962";
+      g.fillRect(176, syPos, 50, 1);
+      g.fillStyle = "#4d2c3f";
+    }
+    // 上段：帽子＆小さな丸箱
+    g.fillStyle = "#a85a82";
+    g.fillRect(181, 37, 18, 11);
+    g.fillStyle = "#e8a5c4";
+    g.fillRect(180, 35, 20, 3);
+    g.fillStyle = "#f472b6";
+    g.fillRect(189, 35, 2, 13);
+    g.fillStyle = "#d9c2a3";
+    g.fillRect(203, 41, 18, 7);
+    g.beginPath();
+    g.ellipse(212, 41, 6, 5, 0, Math.PI, 0);
+    g.fill();
+    g.fillStyle = "#d4a359";
+    g.fillRect(205, 40, 14, 2);
+
+    // 中段：畳んだ服スタック＆香水瓶
+    const stacks = ["#b9839f", "#7aa0c4", "#b49ac9"];
+    stacks.forEach((col, i) => {
+      g.fillStyle = col;
+      g.fillRect(180, 79 - i * 6, 20, 5.5);
+      g.fillStyle = "rgba(255,255,255,0.2)";
+      g.fillRect(180, 79 - i * 6, 20, 1.5);
+    });
+    // 香水瓶（ピンク・水色）
+    g.fillStyle = "#d4a359";
+    g.fillRect(206, 70, 4, 3);
+    g.fillStyle = "#f472b6";
+    g.fillRect(204, 73, 8, 13);
+    g.fillStyle = "rgba(255,255,255,0.45)";
+    g.fillRect(205, 75, 2, 7);
+    g.fillStyle = "#d4a359";
+    g.fillRect(216, 73, 3, 3);
+    g.fillStyle = "#7dd3fc";
+    g.fillRect(214, 76, 7, 10);
+
+    // 下段：ブーツ＆靴箱
+    g.fillStyle = "#6e3d3a";
+    g.fillRect(181, 107, 5, 13);
+    g.fillRect(181, 115, 9, 5);
+    g.fillRect(193, 107, 5, 13);
+    g.fillRect(193, 115, 9, 5);
+    g.fillStyle = "#5c3354";
+    g.fillRect(206, 109, 16, 11);
+    g.fillStyle = "#d4a359";
+    g.fillRect(212, 114, 4, 2);
+
+    // 最下段：リボン付き小物トランク
+    g.fillStyle = "#6b3850";
+    g.fillRect(182, 128, 36, 12);
+    g.fillStyle = "#d4a359";
+    g.fillRect(182, 131, 36, 1.5);
+    g.fillRect(198, 130, 4, 4);
+
+    // 4. 中央奥のアンティーク長方形ミラー (x=70..170, y=15..floorY-2：正面全体を完全無彩色に)
+    const mx = 70;
+    const my = 15;
+    const mw = 100;
+    const mh = floorY - 17;
+    const framePad = 4;
+
+    // 鏡外フレーム（アンティークゴールド）
+    const frameGr = g.createLinearGradient(mx, my, mx + mw, my + mh);
+    frameGr.addColorStop(0, "#e8c47a");
+    frameGr.addColorStop(0.5, "#9c7034");
+    frameGr.addColorStop(1, "#c99b4f");
+    g.fillStyle = frameGr;
+    g.fillRect(mx, my, mw, mh);
+    g.strokeStyle = "#2d1a26";
+    g.lineWidth = 1.5;
+    g.strokeRect(mx, my, mw, mh);
+
+    // 鏡面（完全無彩色ニュートラルグレー：R=G=B）
+    const gx = mx + framePad;
+    const gy = my + framePad;
+    const gw = mw - framePad * 2;
+    const gh = mh - framePad * 2;
+    const glassGr = g.createLinearGradient(gx, gy, gx, gy + gh);
+    glassGr.addColorStop(0, "#6c6c6c");
+    glassGr.addColorStop(0.52, "#555555");
+    glassGr.addColorStop(1, "#424242");
+    g.fillStyle = glassGr;
+    g.fillRect(gx, gy, gw, gh);
+
+    // 鏡ガラスの控えめな純白斜め反射光＋内側ベベル線
+    g.save();
+    g.beginPath();
+    g.rect(gx, gy, gw, gh);
+    g.clip();
+    g.fillStyle = "rgba(255, 255, 255, 0.12)";
+    g.beginPath();
+    g.moveTo(gx - 2, gy + 74);
+    g.lineTo(gx + 54, gy - 2);
+    g.lineTo(gx + 70, gy - 2);
+    g.lineTo(gx + 14, gy + 74);
+    g.closePath();
+    g.fill();
+    g.fillStyle = "rgba(255, 255, 255, 0.06)";
+    g.beginPath();
+    g.moveTo(gx + 12, gy + 118);
+    g.lineTo(gx + gw + 4, gy + 18);
+    g.lineTo(gx + gw + 10, gy + 28);
+    g.lineTo(gx + 18, gy + 128);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    g.lineWidth = 1;
+    g.strokeRect(gx + 2.5, gy + 2.5, gw - 5, gh - 5);
+    g.restore();
+
+    // 5. フローリング床 (y=146..180)
+    const floorGr = g.createLinearGradient(0, floorY, 0, 180);
+    floorGr.addColorStop(0, "#3a2130");
+    floorGr.addColorStop(1, "#261420");
+    g.fillStyle = floorGr;
+    g.fillRect(0, floorY, 240, 180 - floorY);
+    g.strokeStyle = "rgba(18, 8, 18, 0.55)";
+    g.lineWidth = 1;
+    for (let y = floorY + 8; y < 180; y += 9) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(240, y);
+      g.stroke();
+    }
+    // 縦目地
+    for (let x = 22; x < 240; x += 48) {
+      g.beginPath();
+      g.moveTo(x, floorY);
+      g.lineTo(x - 10, floorY + 8);
+      g.moveTo(x + 24, floorY + 8);
+      g.lineTo(x + 12, floorY + 17);
+      g.moveTo(x + 8, floorY + 17);
+      g.lineTo(x - 6, floorY + 26);
+      g.stroke();
+    }
+    // 壁際ドロップシャドウ
+    g.fillStyle = "rgba(10, 4, 16, 0.45)";
+    g.fillRect(0, floorY, 240, 4);
+
+    // 中央足元のローズ×金縁楕円ラグマット
+    g.fillStyle = "#d4a359";
+    g.beginPath();
+    g.ellipse(120, 168, 72, 12, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#6e3050";
+    g.beginPath();
+    g.ellipse(120, 168, 69, 10.5, 0, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "rgba(255, 224, 240, 0.35)";
+    g.lineWidth = 1;
+    g.beginPath();
+    g.ellipse(120, 168, 60, 8, 0, 0, Math.PI * 2);
+    g.stroke();
+
+    // 6. 左右端のドレープカーテン
+    const drawCurtain = (left) => {
+      g.save();
+      if (!left) {
+        g.translate(240, 0);
+        g.scale(-1, 1);
+      }
+      const cg = g.createLinearGradient(0, 0, 16, 0);
+      cg.addColorStop(0, "#3b1228");
+      cg.addColorStop(0.55, "#642243");
+      cg.addColorStop(1, "#44152e");
+      g.fillStyle = cg;
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(15, 0);
+      g.quadraticCurveTo(13, 52, 8, 96);
+      g.quadraticCurveTo(15, 134, 14, 180);
+      g.lineTo(0, 180);
+      g.closePath();
+      g.fill();
+      // ひだ影
+      g.strokeStyle = "rgba(20, 5, 15, 0.45)";
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(5, 0);
+      g.quadraticCurveTo(5, 65, 3, 180);
+      g.moveTo(10, 0);
+      g.quadraticCurveTo(9, 55, 6, 96);
+      g.stroke();
+      // 金タッセル紐
+      g.fillStyle = "#e8c47a";
+      g.fillRect(0, 94, 9, 3);
+      g.restore();
+    };
+    drawCurtain(true);
+    drawCurtain(false);
+
+    // 7. 上部ドレッサーライトの柔らかい光円錐（衣装色を妨げないニュートラル白光）
+    const lightGr = g.createRadialGradient(120, 16, 6, 120, 95, 108);
+    lightGr.addColorStop(0, "rgba(255, 255, 255, 0.14)");
+    lightGr.addColorStop(0.5, "rgba(255, 255, 255, 0.04)");
+    lightGr.addColorStop(1, "rgba(255, 255, 255, 0)");
+    g.fillStyle = lightGr;
+    g.fillRect(0, 0, 240, 180);
+
+    g.restore();
+    this._closetBackdrop = c;
+    return c;
   }
 
   // 拠点の32x40高頭身キャラクター拡大プレビュー描画
@@ -1939,16 +2347,17 @@ export class GameUI {
     const w = this.previewCanvas.width;
     const h = this.previewCanvas.height;
     ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(this.getClosetBackdropCanvas(w, h), 0, 0);
     ctx.imageSmoothingEnabled = false;
 
     // 足元のスポットライト影（歩行時は歩幅に合わせてわずかに伸縮）
     const walkFrameIdx = Math.floor(animTime * WALK_ANIM_FPS) % WALK_FRAME_COUNT;
     const walkPhase = (walkFrameIdx / WALK_FRAME_COUNT) * Math.PI * 2;
     const walkStride = Math.cos(walkPhase);
-    const shadowRx = this.previewPose === "walk" ? 44 + Math.abs(walkStride) * 6 : 44;
-    ctx.fillStyle = "rgba(255, 196, 224, 0.16)";
+    const shadowRx = this.previewPose === "walk" ? 40 + Math.abs(walkStride) * 5 : 40;
+    ctx.fillStyle = "rgba(18, 8, 28, 0.42)";
     ctx.beginPath();
-    ctx.ellipse(w / 2, h - 10, shadowRx, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(w / 2, h - 10, shadowRx, 8, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // 歩行プレビュー中は足元に流れる床スクロール線を表示して前進感を演出
@@ -2162,6 +2571,7 @@ export class GameUI {
     this.elHudKills.textContent = enemyMgr.kills;
     this.elHudGold.textContent = enemyMgr.goldEarned;
     this.elHudChests.textContent = enemyMgr.lootEarned.length;
+    if (this.elHudThreads) this.elHudThreads.textContent = enemyMgr.threadsEarned || 0;
 
     // 回避ステップボタンのクールダウン表示
     if (this.elDashBtn) {
@@ -2182,7 +2592,9 @@ export class GameUI {
     const boss = enemyMgr.bossRef;
     if (boss && !boss.dead) {
       this.elBossWrap.classList.remove("hidden");
-      this.elBossName.textContent = boss.name || "👑 BOSS";
+      this.elBossName.textContent = boss.bossWaveLabel
+        ? `${boss.bossWaveLabel} ${boss.name || "BOSS"}`
+        : boss.name || "👑 BOSS";
       this.elBossHpBar.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
     } else {
       this.elBossWrap.classList.add("hidden");
@@ -2301,6 +2713,8 @@ export class GameUI {
     elapsedTime,
     kills,
     gold,
+    threads = 0,
+    newlyUnlockedLayered = [],
     loot,
     state = null,
     canManageLoot = false,
@@ -2308,21 +2722,35 @@ export class GameUI {
     newlyUnlockedStage = null,
     battleReport = null,
     isHard = false,
+    isEndless = false,
   }) {
-    this._lastResultPayload = { cleared, elapsedTime, kills, gold, loot, canManageLoot, battleReport, isHard };
+    this._lastResultPayload = { cleared, elapsedTime, kills, gold, threads, newlyUnlockedLayered, loot, canManageLoot, battleReport, isHard, isEndless };
     this._nextStageIndex = nextStageIndex;
-    this.elResultTitle.textContent = cleared
-      ? isHard
-        ? "🔥 HARD STAGE CLEAR! 🔥"
-        : "🎉 STAGE CLEAR! 🎉"
-      : "💫 帰還しました";
-    this.elResultSubtitle.textContent = cleared
-      ? "ボスを撃破しました！戦利品を持って拠点へ帰りましょう！"
-      : "獲得したゴールドと装備はすべて持ち帰れます。装備を整えて再挑戦しよう！";
+    this.elResultTitle.textContent = isEndless
+      ? "∞ ENDLESS RESULT ∞"
+      : cleared
+        ? isHard
+          ? "🔥 HARD STAGE CLEAR! 🔥"
+          : "🎉 STAGE CLEAR! 🎉"
+        : "💫 帰還しました";
+    this.elResultSubtitle.textContent = isEndless
+      ? "エンドレス挑戦おつかれさま！獲得した戦利品を持ち帰りました！"
+      : cleared
+        ? "ボスを撃破しました！戦利品を持って拠点へ帰りましょう！"
+        : "獲得したゴールドと装備はすべて持ち帰れます。装備を整えて再挑戦しよう！";
 
     if (this.elResultUnlockBanner) {
+      const banners = [];
       if (newlyUnlockedStage) {
-        this.elResultUnlockBanner.textContent = `🔓 新ステージ解放: ${newlyUnlockedStage.name}！`;
+        banners.push(`🔓 新ステージ解放: ${newlyUnlockedStage.name}！`);
+      }
+      if (Array.isArray(newlyUnlockedLayered) && newlyUnlockedLayered.length > 0) {
+        const previewNames = newlyUnlockedLayered.slice(0, 3).join(" / ");
+        const extra = newlyUnlockedLayered.length > 3 ? ` ほか${newlyUnlockedLayered.length - 3}件` : "";
+        banners.push(`🧵 重ね着作成可能: ${previewNames}${extra}`);
+      }
+      if (banners.length > 0) {
+        this.elResultUnlockBanner.textContent = banners.join("　｜　");
         this.elResultUnlockBanner.classList.remove("hidden");
       } else {
         this.elResultUnlockBanner.textContent = "";
@@ -2344,6 +2772,7 @@ export class GameUI {
       <div class="result-stat-box"><div class="result-stat-label">生存時間</div><div class="result-stat-val">${mm}:${ss}</div></div>
       <div class="result-stat-box"><div class="result-stat-label">討伐数</div><div class="result-stat-val">${kills}</div></div>
       <div class="result-stat-box"><div class="result-stat-label">獲得ゴールド</div><div class="result-stat-val">+${gold} G</div></div>
+      <div class="result-stat-box"><div class="result-stat-label">幻影の糸</div><div class="result-stat-val" style="color:#e9d5ff;">🧵 +${threads}</div></div>
     `;
 
     this.renderBattleReport(battleReport);
@@ -2642,14 +3071,23 @@ export class GameUI {
       const discoveredItems = new Set(state.discoveredItems || []);
       const ownedItems = new Set((state.inventory || []).map((it) => getItemCodexKey(it)));
       for (const k of ownedItems) discoveredItems.add(k);
+      const unlockedLayeredSet = new Set(Array.isArray(state.unlockedLayeredItems) ? state.unlockedLayeredItems : []);
+      const epicDiscoveredSet = new Set(Array.isArray(state.epicDiscoveredItems) ? state.epicDiscoveredItems : []);
+      for (const k of unlockedLayeredSet) epicDiscoveredSet.add(k);
+      for (const it of state.inventory || []) {
+        if (it && (it.rarity === "epic" || it.rarity === "legendary")) epicDiscoveredSet.add(getItemCodexKey(it));
+      }
+      const mirageThreads = state.mirageThreads || 0;
       const layered = state.layered || {};
 
       let totalCount = 0;
       let unlockedCount = 0;
+      let layeredUnlockedCount = 0;
       for (const slot of SLOTS) {
         for (const entry of catalog[slot]) {
           totalCount++;
           if (discoveredItems.has(entry.key)) unlockedCount++;
+          if (unlockedLayeredSet.has(entry.key)) layeredUnlockedCount++;
         }
       }
       const pct = totalCount > 0 ? Math.round((unlockedCount / totalCount) * 100) : 0;
@@ -2716,7 +3154,11 @@ export class GameUI {
         const cards = entries
           .map((entry) => {
             const unlocked = discoveredItems.has(entry.key);
+            const layeredUnlocked = unlockedLayeredSet.has(entry.key);
+            const epicDiscovered = epicDiscoveredSet.has(entry.key);
             const owned = ownedItems.has(entry.key);
+            const entrySeries = getItemSeries(entry);
+            const threadCost = getLayeredThreadCost(entry, entrySeries?.id || null);
             const curLayer = layered[slot];
             const isLayered = Boolean(curLayer && typeof curLayer === "object" && curLayer.key === entry.key);
             const pals = entry.palettes && entry.palettes.length > 0 ? entry.palettes : [entry.palette];
@@ -2745,28 +3187,42 @@ export class GameUI {
             }
 
             const statusBadge = unlocked
-              ? `<span class="codex-owned-tag ${isLayered ? "layered" : owned ? "owned" : ""}">${isLayered ? "✨ 重ね着中" : owned ? "所持中" : "入手済"}</span>`
+              ? `<span class="codex-owned-tag ${isLayered ? "layered" : layeredUnlocked ? (owned ? "owned" : "") : epicDiscovered ? "ready" : "lock"}">${isLayered ? "✨ 重ね着中" : layeredUnlocked ? (owned ? "所持中" : "入手済") : epicDiscovered ? "🧵 作成可" : "🔒 Epic未入手"}</span>`
               : "";
 
-            // 色違いスウォッチ＆重ね着適用ボタン（図鑑登録済みのみ表示）
+            // 色違いスウォッチ＆重ね着適用／作成ボタン（図鑑登録済みのみ表示）
             let layeredActionHtml = "";
             if (unlocked) {
-              const swatchesHtml =
-                pals.length > 1
-                  ? `<div class="codex-swatches">${pals
-                      .map((pal, idx) => {
-                        const swatchColor = pal["1"] || pal.g || pal.b || "#ffffff";
-                        return `<button class="codex-swatch-btn ${idx === selectedPalIdx ? "active" : ""}" style="background:${swatchColor}" title="色${idx + 1}" data-swatch-slot="${slot}" data-swatch-key="${entry.key}" data-swatch-idx="${idx}"></button>`;
-                      })
-                      .join("")}</div>`
-                  : "";
-              const btnLabel = isLayered ? "✓ 重ね着解除" : "✨ 見た目に反映";
-              layeredActionHtml = `
-                <div class="codex-layer-actions">
-                  ${swatchesHtml}
-                  <button class="layered-apply-btn ${isLayered ? "is-applied" : ""}" data-apply-slot="${slot}" data-apply-key="${entry.key}" data-apply-pal="${selectedPalIdx}">${btnLabel}</button>
-                </div>
-              `;
+              if (layeredUnlocked) {
+                const swatchesHtml =
+                  pals.length > 1
+                    ? `<div class="codex-swatches">${pals
+                        .map((pal, idx) => {
+                          const swatchColor = pal["1"] || pal.g || pal.b || "#ffffff";
+                          return `<button class="codex-swatch-btn ${idx === selectedPalIdx ? "active" : ""}" style="background:${swatchColor}" title="色${idx + 1}" data-swatch-slot="${slot}" data-swatch-key="${entry.key}" data-swatch-idx="${idx}"></button>`;
+                        })
+                        .join("")}</div>`
+                    : "";
+                const btnLabel = isLayered ? "✓ 重ね着解除" : "✨ 見た目に反映";
+                layeredActionHtml = `
+                  <div class="codex-layer-actions">
+                    ${swatchesHtml}
+                    <button class="layered-apply-btn ${isLayered ? "is-applied" : ""}" data-apply-slot="${slot}" data-apply-key="${entry.key}" data-apply-pal="${selectedPalIdx}">${btnLabel}</button>
+                  </div>
+                `;
+              } else if (epicDiscovered) {
+                layeredActionHtml = `
+                  <div class="codex-layer-actions">
+                    <button class="layered-unlock-btn" data-unlock-slot="${slot}" data-unlock-key="${entry.key}" ${mirageThreads < threadCost ? "disabled" : ""} title="幻影の糸を消費して重ね着を作成">🧵 糸×${threadCost} で作成</button>
+                  </div>
+                `;
+              } else {
+                layeredActionHtml = `
+                  <div class="codex-layer-actions">
+                    <button class="layered-unlock-btn" disabled title="Epic以上を入手（または仕立て昇格）すると幻影の糸で作成できます">🔒 Epic以上（🧵×${threadCost}）</button>
+                  </div>
+                `;
+              }
             }
 
             return `
@@ -2799,10 +3255,10 @@ export class GameUI {
           </div>
           <div class="codex-layered-controls">
             <div class="codex-layered-top-row">
-              <div class="codex-summary" style="margin:0;">👗 装備収集率: <strong>${unlockedCount} / ${totalCount}</strong>（${pct}%）</div>
+              <div class="codex-summary" style="margin:0;">👗 図鑑: <strong>${unlockedCount}/${totalCount}</strong>（${pct}%）　✨ 重ね着解放: <strong>${layeredUnlockedCount}/${totalCount}</strong>　🧵 幻影の糸: <strong style="color:#e9d5ff;">${mirageThreads}</strong></div>
               <button id="btn-codex-clear-layered" class="pixel-btn tiny danger" ${activeLayeredCount === 0 ? "disabled" : ""}>✕ 重ね着をすべて解除</button>
             </div>
-            <div class="codex-layered-hint">✨ 図鑑に登録された装備の見た目だけをステータスそのまま重ね着できます（色ドットで色違い選択可）</div>
+            <div class="codex-layered-hint">✨ Epic以上の入手（または仕立て昇格）後、「🧵 幻影の糸」を消費して重ね着を作成できます（入手難度が高い装備ほど必要数UP）</div>
             <div class="layered-slots-wrap">${layeredSlotsHtml}</div>
           </div>
         </div>
@@ -2861,6 +3317,11 @@ export class GameUI {
           this.codexPaletteChoices[key] = idx;
           // 既にその装備を重ね着中なら即座に色も更新、未適用ならその色で重ね着適用
           this.cb.onSetLayeredItem?.(slot, key, idx);
+        });
+      });
+      this.elCodexBody.querySelectorAll("[data-unlock-key]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.cb.onUnlockLayeredItem?.(btn.dataset.unlockSlot, btn.dataset.unlockKey);
         });
       });
       this.elCodexBody.querySelectorAll("[data-apply-key]").forEach((btn) => {

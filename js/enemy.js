@@ -18,6 +18,21 @@ const ENEMY_BASE = {
   skeleton: { hp: 38, atk: 13, speed: 68, exp: 14, gold: 9, radius: 14, scale: 3, kbResist: 0.9 },
   golem: { hp: 92, atk: 18, speed: 46, exp: 20, gold: 13, radius: 19, scale: 4, kbResist: 0.3 },
   crystal_dragon: { hp: 2900, atk: 30, speed: 88, exp: 320, gold: 420, radius: 42, scale: 6, kbResist: 0.06 },
+
+  // Stage 5: 常夏のサンゴビーチ
+  coral_crab: { hp: 46, atk: 14, speed: 84, exp: 16, gold: 11, radius: 15, scale: 3, kbResist: 0.65 },
+  jellyfish: { hp: 36, atk: 14, speed: 70, exp: 16, gold: 11, radius: 14, scale: 3, kbResist: 0.9 },
+  kraken_queen: { hp: 4600, atk: 38, speed: 84, exp: 420, gold: 680, radius: 44, scale: 6, kbResist: 0.06 },
+
+  // Stage 6: 紅蓮の溶岩神殿
+  imp: { hp: 42, atk: 16, speed: 102, exp: 19, gold: 13, radius: 14, scale: 3, kbResist: 0.85 },
+  lava_knight: { hp: 108, atk: 20, speed: 58, exp: 24, gold: 16, radius: 19, scale: 4, kbResist: 0.25 },
+  inferno_phoenix: { hp: 6200, atk: 45, speed: 96, exp: 540, gold: 920, radius: 44, scale: 6, kbResist: 0.05 },
+
+  // Stage 7: 夢幻のクロゼット回廊
+  phantom_doll: { hp: 48, atk: 18, speed: 86, exp: 22, gold: 16, radius: 14, scale: 3, kbResist: 0.85 },
+  mirror_knight: { hp: 118, atk: 22, speed: 72, exp: 28, gold: 19, radius: 19, scale: 4, kbResist: 0.25 },
+  grand_mirror_queen: { hp: 8200, atk: 52, speed: 98, exp: 700, gold: 1300, radius: 44, scale: 6, kbResist: 0.04 },
 };
 
 export class EnemyManager {
@@ -38,6 +53,17 @@ export class EnemyManager {
     this.nextEndlessEliteTime = 45;
     this.nextEndlessBossTime = stage.bossTime || 90;
     this.endlessBossWave = 0;
+    this.bossSchedule =
+      Array.isArray(stage.bosses) && stage.bosses.length > 0
+        ? stage.bosses
+        : stage.boss
+          ? [{ ...stage.boss, time: stage.bossTime || 120 }]
+          : [];
+    this.bossWaveIndex = 0;
+    this.bossWavesDefeated = 0;
+    this.nextScheduledBossTime = this.bossSchedule[0]?.time ?? (stage.bossTime || 120);
+    this.lastElapsedTime = 0;
+    this.pendingBossToast = null;
     this.bossSpawned = false;
     this.bossDefeated = false;
     this.bossRef = null;
@@ -45,6 +71,7 @@ export class EnemyManager {
 
     this.kills = 0;
     this.goldEarned = 0;
+    this.threadsEarned = 0;
     this.lootEarned = [];
     this.pendingBossLoot = [];
 
@@ -90,6 +117,8 @@ export class EnemyManager {
       kbResist *= 0.4;
     }
 
+    let bossWaveLabel = null;
+    let isFinalBoss = true;
     if (isBoss) {
       const b = customPos?.bossDef || this.stage.boss;
       const bossMult = customPos?.bossMult || 1;
@@ -98,6 +127,8 @@ export class EnemyManager {
       speed = b.speed;
       gold = Math.round(b.goldReward * bossMult);
       name = b.name;
+      bossWaveLabel = customPos?.bossWaveLabel || null;
+      isFinalBoss = customPos?.isFinalBoss !== undefined ? Boolean(customPos.isFinalBoss) : true;
     }
 
     const x = customPos?.x !== undefined ? customPos.x : player.x + Math.cos(angle) * dist;
@@ -107,6 +138,8 @@ export class EnemyManager {
       kind,
       variant,
       name,
+      bossWaveLabel,
+      isFinalBoss,
       isElite,
       isBoss,
       x,
@@ -259,7 +292,7 @@ export class EnemyManager {
 
       // 宝箱ドロップ（エリート確定、通常2.2%／ボスはドロップせず直接入手）
       if (enemy.isBoss) {
-        const dropCount = 2;
+        const dropCount = this.stage.isEndless || enemy.isFinalBoss !== false ? 2 : 1;
         sound.playChest();
         for (let i = 0; i < dropCount; i++) {
           const weights = { ...this.stage.rarityWeights };
@@ -296,13 +329,38 @@ export class EnemyManager {
       if (enemy.isBoss) {
         this.bossKills += 1;
         this.enemyProjectiles = [];
+        const isHighStage = (this.stage.stagePower || 1) >= 2.3;
+        let threadGain = 1;
+        if (this.stage.isEndless) {
+          threadGain = 2;
+        } else if (enemy.isFinalBoss !== false) {
+          threadGain = (isHighStage ? 3 : 2) + (this.stage.isHard ? 1 : 0);
+        } else {
+          threadGain = this.stage.isHard ? 2 : 1;
+        }
+        this.threadsEarned += threadGain;
+        this.addFloatingText(enemy.x, enemy.y - 46, `🧵 +${threadGain} 幻影の糸`, "#e9d5ff");
+
         if (this.stage.isEndless) {
           // エンドレス：ボス撃破で回復ハートも追加ドロップして継続！
           this.pickups.push({ type: "heal", x: enemy.x - 24, y: enemy.y, bob: 0 });
           this.bossRef = null;
           sound.playBgm(getBattleBgmTrack(this.stage));
         } else {
-          this.bossDefeated = true;
+          this.bossWavesDefeated += 1;
+          const total = this.bossSchedule.length;
+          if (this.bossWavesDefeated < total) {
+            this.pickups.push({ type: "heal", x: enemy.x - 24, y: enemy.y, bob: 0 });
+            this.bossRef = null;
+            sound.playBgm(getBattleBgmTrack(this.stage));
+            const nextDef = this.bossSchedule[this.bossWaveIndex];
+            if (nextDef) {
+              this.nextScheduledBossTime = Math.max(nextDef.time, this.lastElapsedTime + 25);
+            }
+            this.pendingBossToast = `✨ BOSS撃破（${this.bossWavesDefeated}/${total}）！ 🧵幻影の糸 +${threadGain}`;
+          } else {
+            this.bossDefeated = true;
+          }
         }
       }
     }
@@ -331,15 +389,24 @@ export class EnemyManager {
   }
 
   // フィールドオブジェクト（木箱・鉱石等）破壊判定
-  damageFieldPropsInRadius(x, y, radius) {
+  damageFieldPropsInRadius(x, y, radius, dirAngle = null, halfArc = Math.PI) {
     let broken = 0;
     for (let i = this.fieldProps.length - 1; i >= 0; i--) {
       const prop = this.fieldProps[i];
-      if (Math.hypot(prop.x - x, prop.y - y) <= radius + prop.radius) {
-        this.breakFieldProp(prop);
-        this.fieldProps.splice(i, 1);
-        broken += 1;
+      const dx = prop.x - x;
+      const dy = prop.y - y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > radius + prop.radius) continue;
+      if (dirAngle !== null && halfArc < Math.PI && dist > prop.radius + 14) {
+        const ang = Math.atan2(dy, dx);
+        let diff = ang - dirAngle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) > halfArc) continue;
       }
+      this.breakFieldProp(prop);
+      this.fieldProps.splice(i, 1);
+      broken += 1;
     }
     return broken;
   }
@@ -352,6 +419,9 @@ export class EnemyManager {
       forest: ["#e07a44", "#9c4022", "#8be050", "#f5c147"],
       cave: ["#7dd3fc", "#38bdf8", "#c084fc", "#e0f2fe"],
       astral: ["#fde047", "#c084fc", "#ffffff", "#f59e0b"],
+      beach: ["#38bdf8", "#fb7185", "#fde047", "#fef3c7"],
+      volcano: ["#f97316", "#fde047", "#dc2626", "#52525b"],
+      closet: ["#f472b6", "#fde047", "#c084fc", "#fce7f3"],
     };
     const palette = colorsByTheme[prop.theme] || colorsByTheme.meadow;
     this.propDebris.push({
@@ -470,7 +540,7 @@ export class EnemyManager {
       const c = this.magicCircles[i];
       c.rot += dt * 1.4;
       c.life -= dt;
-      const dist = Math.hypot(player.x - c.x, player.y - c.y);
+      const dist = this.distToPlayerPickup(player, c.x, c.y);
       if (dist <= c.radius + player.radius * 0.45) {
         player.applyTempBuff(c.buffType, 12);
         sound.playHeal();
@@ -501,6 +571,12 @@ export class EnemyManager {
     }
   }
 
+  // プレイヤーの見た目縦範囲（胴体〜足元: y-6 〜 y+26）に対する最短距離（アイテム・魔法陣取得用）
+  distToPlayerPickup(player, x, y) {
+    const clampedY = Math.max(player.y - 6, Math.min(player.y + 26, y));
+    return Math.hypot(player.x - x, clampedY - y);
+  }
+
   addFloatingText(x, y, text, color = "#72efdd") {
     this.damageTexts.push({
       x,
@@ -514,8 +590,14 @@ export class EnemyManager {
   }
 
   update(dt, elapsedTime, player, { onToast, onLevelUp, onChestOpened, onElementOrb }) {
+    this.lastElapsedTime = elapsedTime;
     this.bossDmgMult = player?.stats?.bossDmgMult || 1;
     this.updateFieldGimmicks(dt, player, onToast);
+    if (this.pendingBossToast) {
+      const msg = this.pendingBossToast;
+      this.pendingBossToast = null;
+      if (onToast) onToast(msg);
+    }
     // 1. エリート出現
     if (this.stage.isEndless) {
       if (elapsedTime >= this.nextEndlessEliteTime) {
@@ -532,9 +614,10 @@ export class EnemyManager {
         if (elapsedTime >= et && !this.eliteTriggered.has(et)) {
           this.eliteTriggered.add(et);
           const pick = this.stage.enemies[Math.floor(Math.random() * this.stage.enemies.length)];
+          const eliteScale = 1 + Math.min(1.4, (elapsedTime / Math.max(120, this.stage.bossTime || 150)) * 1.2);
           this.spawnEnemy(pick.kind, pick.variant, player, {
             isElite: true,
-            timeFactor: 1 + elapsedTime / 90,
+            timeFactor: eliteScale,
           });
           if (onToast) onToast("⚠️ エリート敵が出現！（撃破で宝箱＆回復ドロップ）");
         }
@@ -551,17 +634,38 @@ export class EnemyManager {
         this.nextEndlessBossTime = elapsedTime + (this.stage.bossTime || 90);
         this.spawnEnemy(b.kind, b.variant, player, {
           isBoss: true,
-          customPos: { bossDef: b, bossMult },
+          customPos: { bossDef: b, bossMult, bossWaveLabel: `WAVE ${this.endlessBossWave}`, isFinalBoss: true },
         });
         sound.playBgm("boss");
         if (onToast) onToast(`👑 WAVE ${this.endlessBossWave} BOSS降臨: ${b.name}！`);
       }
-    } else if (!this.bossSpawned && elapsedTime >= this.stage.bossTime) {
-      this.bossSpawned = true;
-      const b = this.stage.boss;
-      this.spawnEnemy(b.kind, b.variant, player, { isBoss: true });
+    } else if (
+      this.bossWaveIndex < this.bossSchedule.length &&
+      elapsedTime >= this.nextScheduledBossTime &&
+      (!this.bossRef || this.bossRef.dead)
+    ) {
+      const total = this.bossSchedule.length;
+      const waveNo = this.bossWaveIndex + 1;
+      const isFinal = waveNo === total;
+      const b = this.bossSchedule[this.bossWaveIndex];
+      const bossWaveLabel = isFinal ? `[FINAL ${waveNo}/${total}]` : `[${waveNo}/${total}]`;
+      this.bossWaveIndex += 1;
+      this.bossSpawned = isFinal;
+      if (this.bossWaveIndex < total) {
+        this.nextScheduledBossTime = this.bossSchedule[this.bossWaveIndex].time;
+      }
+      this.spawnEnemy(b.kind, b.variant, player, {
+        isBoss: true,
+        customPos: { bossDef: b, bossMult: 1, bossWaveLabel, isFinalBoss: isFinal },
+      });
       sound.playBgm("boss");
-      if (onToast) onToast(`👑 BOSS出現: ${b.name}！`);
+      if (onToast) {
+        onToast(
+          isFinal
+            ? `👑 FINAL BOSS [${waveNo}/${total}] 出現: ${b.name}！`
+            : `👑 BOSS [${waveNo}/${total}] 出現: ${b.name}！`
+        );
+      }
     }
 
     // 3. 通常ウェーブ湧き
@@ -586,9 +690,12 @@ export class EnemyManager {
       }
 
       const count = progress > 0.55 ? 2 : 1;
+      const waveTimeFactor = this.stage.isEndless
+        ? 1 + elapsedTime / 95
+        : 1 + Math.min(1.35, (elapsedTime / Math.max(120, this.stage.bossTime || 150)) * 1.15);
       for (let i = 0; i < count; i++) {
         this.spawnEnemy(chosen.kind, chosen.variant, player, {
-          timeFactor: 1 + elapsedTime / 95,
+          timeFactor: waveTimeFactor,
         });
       }
     }
@@ -671,6 +778,78 @@ export class EnemyManager {
               life: 2.5,
             });
           }
+        } else if (e.kind === "jellyfish") {
+          // 発光クラゲ：中距離を保ちつつ水泡弾を放つ
+          const keepDist = 170;
+          if (dist > keepDist + 22) {
+            e.x += (dx / dist) * e.speed * moveDt;
+            e.y += (dy / dist) * e.speed * moveDt;
+          } else if (dist < keepDist - 35) {
+            e.x -= (dx / dist) * e.speed * 0.5 * moveDt;
+            e.y -= (dy / dist) * e.speed * 0.5 * moveDt;
+          }
+          e.shootTimer -= moveDt;
+          if (e.shootTimer <= 0 && dist < 360) {
+            e.shootTimer = 2.5 + Math.random() * 0.8;
+            sound.playEnemyShot();
+            this.fireEnemyProjectile({
+              x: e.x,
+              y: e.y,
+              angle: aimAngle,
+              speed: 175,
+              dmg: Math.round(e.atk * 0.88),
+              radius: 7,
+              color: "#7dd3fc",
+              style: "orb",
+              life: 2.8,
+            });
+          }
+        } else if (e.kind === "imp") {
+          // 炎インプ：素早く接近しつつ火球弾を放つ
+          e.x += (dx / dist) * e.speed * moveDt;
+          e.y += (dy / dist) * e.speed * moveDt;
+          e.shootTimer -= moveDt;
+          if (e.shootTimer <= 0 && dist < 350) {
+            e.shootTimer = 2.7 + Math.random() * 0.8;
+            sound.playEnemyShot();
+            this.fireEnemyProjectile({
+              x: e.x,
+              y: e.y,
+              angle: aimAngle,
+              speed: 220,
+              dmg: Math.round(e.atk * 0.88),
+              radius: 6,
+              color: "#fb923c",
+              style: "orb",
+              life: 2.5,
+            });
+          }
+        } else if (e.kind === "phantom_doll") {
+          // ファントムドール：中距離を保ちつつ薔薇クリスタル弾を放つ
+          const keepDist = 165;
+          if (dist > keepDist + 20) {
+            e.x += (dx / dist) * e.speed * moveDt;
+            e.y += (dy / dist) * e.speed * moveDt;
+          } else if (dist < keepDist - 35) {
+            e.x -= (dx / dist) * e.speed * 0.55 * moveDt;
+            e.y -= (dy / dist) * e.speed * 0.55 * moveDt;
+          }
+          e.shootTimer -= moveDt;
+          if (e.shootTimer <= 0 && dist < 370) {
+            e.shootTimer = 2.4 + Math.random() * 0.7;
+            sound.playEnemyShot();
+            this.fireEnemyProjectile({
+              x: e.x,
+              y: e.y,
+              angle: aimAngle,
+              speed: 215,
+              dmg: Math.round(e.atk * 0.9),
+              radius: 7,
+              color: "#f472b6",
+              style: "crystal",
+              life: 2.6,
+            });
+          }
         } else {
           e.x += (dx / dist) * e.speed * moveDt;
           e.y += (dy / dist) * e.speed * moveDt;
@@ -725,17 +904,18 @@ export class EnemyManager {
     // 6. 経験値ジェム吸引・回収
     for (let i = this.gems.length - 1; i >= 0; i--) {
       const g = this.gems[i];
-      const dx = player.x - g.x;
-      const dy = player.y - g.y;
-      const dist = Math.hypot(dx, dy);
+      const pickupDist = this.distToPlayerPickup(player, g.x, g.y);
 
-      if (g.magnetized || dist < player.stats.pickupRange) {
-        const pull = g.magnetized ? 540 : 340 + (player.stats.pickupRange - dist) * 2;
-        g.x += (dx / (dist || 1)) * pull * dt;
-        g.y += (dy / (dist || 1)) * pull * dt;
+      if (g.magnetized || pickupDist < player.stats.pickupRange) {
+        const pull = g.magnetized ? 540 : 340 + (player.stats.pickupRange - pickupDist) * 2;
+        const dx = player.x - g.x;
+        const dy = player.y + 10 - g.y;
+        const pullDist = Math.hypot(dx, dy) || 1;
+        g.x += (dx / pullDist) * pull * dt;
+        g.y += (dy / pullDist) * pull * dt;
       }
 
-      if (dist < 22) {
+      if (this.distToPlayerPickup(player, g.x, g.y) < 26) {
         sound.playGem();
         const leveled = player.addExp(g.exp);
         this.gems.splice(i, 1);
@@ -749,17 +929,18 @@ export class EnemyManager {
     for (let i = this.elementOrbs.length - 1; i >= 0; i--) {
       const orb = this.elementOrbs[i];
       orb.bob += dt * 5;
-      const dx = player.x - orb.x;
-      const dy = player.y - orb.y;
-      const dist = Math.hypot(dx, dy);
+      const pickupDist = this.distToPlayerPickup(player, orb.x, orb.y);
 
-      if (orb.magnetized || dist < player.stats.pickupRange * 1.15) {
-        const pull = orb.magnetized ? 540 : 350 + (player.stats.pickupRange - dist) * 2;
-        orb.x += (dx / (dist || 1)) * pull * dt;
-        orb.y += (dy / (dist || 1)) * pull * dt;
+      if (orb.magnetized || pickupDist < player.stats.pickupRange * 1.15) {
+        const pull = orb.magnetized ? 540 : 350 + (player.stats.pickupRange - pickupDist) * 2;
+        const dx = player.x - orb.x;
+        const dy = player.y + 10 - orb.y;
+        const pullDist = Math.hypot(dx, dy) || 1;
+        orb.x += (dx / pullDist) * pull * dt;
+        orb.y += (dy / pullDist) * pull * dt;
       }
 
-      if (dist < 24) {
+      if (this.distToPlayerPickup(player, orb.x, orb.y) < 28) {
         sound.playElementOrb();
         const pts = orb.points;
         this.elementOrbs.splice(i, 1);
@@ -779,7 +960,7 @@ export class EnemyManager {
     for (let i = this.chests.length - 1; i >= 0; i--) {
       const c = this.chests[i];
       c.bob += dt * 4;
-      const dist = Math.hypot(player.x - c.x, player.y - c.y);
+      const dist = this.distToPlayerPickup(player, c.x, c.y);
       if (dist < 32) {
         sound.playChest();
         const weights = { ...this.stage.rarityWeights };
@@ -801,7 +982,7 @@ export class EnemyManager {
     for (let i = this.pickups.length - 1; i >= 0; i--) {
       const pk = this.pickups[i];
       pk.bob += dt * 4.5;
-      const dist = Math.hypot(player.x - pk.x, player.y - pk.y);
+      const dist = this.distToPlayerPickup(player, pk.x, pk.y);
       if (dist < 30) {
         if (pk.type === "heal") {
           const healAmt = Math.max(20, Math.round(player.stats.maxHp * 0.28));
@@ -965,6 +1146,108 @@ export class EnemyManager {
             life: 3.2,
           });
         }
+      } else if (tg.action === "kraken_spray") {
+        sound.playEnemyShot();
+        for (const spread of [-0.3, 0, 0.3]) {
+          this.fireEnemyProjectile({
+            x: e.x,
+            y: e.y,
+            angle: tg.angle + spread,
+            speed: 235,
+            dmg: Math.round(e.atk * 0.85),
+            radius: 8,
+            color: "#38bdf8",
+            style: "orb",
+            life: 3.0,
+          });
+        }
+      } else if (tg.action === "kraken_ring") {
+        sound.playEnemyShot();
+        const count = 8;
+        for (let k = 0; k < count; k++) {
+          this.fireEnemyProjectile({
+            x: e.x,
+            y: e.y,
+            angle: tg.angle + (Math.PI * 2 * k) / count,
+            speed: 180,
+            dmg: Math.round(e.atk * 0.78),
+            radius: 7,
+            color: "#67e8f9",
+            style: "orb",
+            life: 3.4,
+          });
+        }
+      } else if (tg.action === "phoenix_breath") {
+        sound.playEnemyShot();
+        for (const spread of [-0.42, -0.21, 0, 0.21, 0.42]) {
+          this.fireEnemyProjectile({
+            x: e.x,
+            y: e.y,
+            angle: tg.angle + spread,
+            speed: 265,
+            dmg: Math.round(e.atk * 0.84),
+            radius: 8,
+            color: "#f97316",
+            style: "orb",
+            life: 2.9,
+          });
+        }
+      } else if (tg.action === "phoenix_ring") {
+        sound.playEnemyShot();
+        const count = 12;
+        for (let k = 0; k < count; k++) {
+          this.fireEnemyProjectile({
+            x: e.x,
+            y: e.y,
+            angle: tg.angle + (Math.PI * 2 * k) / count,
+            speed: 205,
+            dmg: Math.round(e.atk * 0.78),
+            radius: 7,
+            color: "#fde047",
+            style: "orb",
+            life: 3.1,
+          });
+        }
+      } else if (tg.action === "mirror_breath") {
+        sound.playEnemyShot();
+        for (const spread of [-0.4, -0.2, 0, 0.2, 0.4]) {
+          this.fireEnemyProjectile({
+            x: e.x,
+            y: e.y,
+            angle: tg.angle + spread,
+            speed: 275,
+            dmg: Math.round(e.atk * 0.86),
+            radius: 8,
+            color: "#fde047",
+            style: "crystal",
+            life: 3.0,
+          });
+        }
+      } else if (tg.action === "mirror_ring") {
+        sound.playEnemyShot();
+        const count = 12;
+        for (let k = 0; k < count; k++) {
+          this.fireEnemyProjectile({
+            x: e.x,
+            y: e.y,
+            angle: tg.angle + (Math.PI * 2 * k) / count,
+            speed: 200,
+            dmg: Math.round(e.atk * 0.8),
+            radius: 7,
+            color: "#f472b6",
+            style: "crystal",
+            life: 3.2,
+          });
+        }
+        if (this.enemies.length < 32 && tg.phaseToggle) {
+          for (let s = 0; s < 2; s++) {
+            const ang = Math.random() * Math.PI * 2;
+            this.spawnEnemy("phantom_doll", "rose", player, {
+              timeFactor: 1.15,
+              customPos: { x: e.x + Math.cos(ang) * 64, y: e.y + Math.sin(ang) * 64 },
+            });
+          }
+        }
       }
       return;
     }
@@ -1071,6 +1354,172 @@ export class EnemyManager {
           };
         }
       }
+    } else if (e.kind === "kraken_queen") {
+      // クラーケン・ロード：突進＋3-way水弾＆8方向水泡リング
+      if (e.bossDashActive > 0) {
+        e.bossDashActive -= dt;
+        e.x += e.dashVx * dt;
+        e.y += e.dashVy * dt;
+      } else {
+        e.x += (dx / dist) * e.speed * dt;
+        e.y += (dy / dist) * e.speed * dt;
+        e.bossDashTimer -= dt;
+        if (e.bossDashTimer <= 0 && dist < 380) {
+          e.bossDashTimer = 4.8;
+          e.bossTelegraph = {
+            type: "dash",
+            action: "dash",
+            angle: aimAngle,
+            range: Math.round(e.speed * 3.0 * 0.52),
+            width: e.radius * 1.4,
+            timer: 0.42,
+            maxTimer: 0.42,
+            dashDur: 0.52,
+            dashMult: 3.0,
+            color: "#38bdf8",
+          };
+          return;
+        }
+      }
+      e.bossSkillTimer -= dt;
+      if (e.bossSkillTimer <= 0 && e.bossDashActive <= 0) {
+        e.bossSkillTimer = 2.5;
+        e.bossPhaseToggle = !e.bossPhaseToggle;
+        if (e.bossPhaseToggle) {
+          e.bossTelegraph = {
+            type: "cone",
+            action: "kraken_spray",
+            angle: aimAngle,
+            halfArc: 0.38,
+            range: 235,
+            timer: 0.4,
+            maxTimer: 0.4,
+            color: "#38bdf8",
+          };
+        } else {
+          e.bossTelegraph = {
+            type: "ring",
+            action: "kraken_ring",
+            angle: aimAngle,
+            spokes: 8,
+            range: 130,
+            timer: 0.4,
+            maxTimer: 0.4,
+            color: "#67e8f9",
+          };
+        }
+      }
+    } else if (e.kind === "inferno_phoenix") {
+      // 紅蓮の不死鳥イグニス：高速炎翼突進＋5-way火炎ブレス＆12方向炎リング
+      if (e.bossDashActive > 0) {
+        e.bossDashActive -= dt;
+        e.x += e.dashVx * dt;
+        e.y += e.dashVy * dt;
+      } else {
+        e.x += (dx / dist) * e.speed * dt;
+        e.y += (dy / dist) * e.speed * dt;
+        e.bossDashTimer -= dt;
+        if (e.bossDashTimer <= 0 && dist < 410) {
+          e.bossDashTimer = 4.6;
+          e.bossTelegraph = {
+            type: "dash",
+            action: "dash",
+            angle: aimAngle,
+            range: Math.round(e.speed * 3.4 * 0.5),
+            width: e.radius * 1.35,
+            timer: 0.4,
+            maxTimer: 0.4,
+            dashDur: 0.5,
+            dashMult: 3.4,
+            color: "#f97316",
+          };
+          return;
+        }
+      }
+      e.bossSkillTimer -= dt;
+      if (e.bossSkillTimer <= 0 && e.bossDashActive <= 0) {
+        e.bossSkillTimer = 2.3;
+        e.bossPhaseToggle = !e.bossPhaseToggle;
+        if (e.bossPhaseToggle) {
+          e.bossTelegraph = {
+            type: "cone",
+            action: "phoenix_breath",
+            angle: aimAngle,
+            halfArc: 0.48,
+            range: 260,
+            timer: 0.4,
+            maxTimer: 0.4,
+            color: "#f97316",
+          };
+        } else {
+          e.bossTelegraph = {
+            type: "ring",
+            action: "phoenix_ring",
+            angle: aimAngle,
+            spokes: 12,
+            range: 145,
+            timer: 0.4,
+            maxTimer: 0.4,
+            color: "#fde047",
+          };
+        }
+      }
+    } else if (e.kind === "grand_mirror_queen") {
+      // 夢幻の鏡姫ミラージュ：ミラー突進＋5-way星光ブレス＆12方向薔薇リング＋ドール召喚
+      if (e.bossDashActive > 0) {
+        e.bossDashActive -= dt;
+        e.x += e.dashVx * dt;
+        e.y += e.dashVy * dt;
+      } else {
+        e.x += (dx / dist) * e.speed * dt;
+        e.y += (dy / dist) * e.speed * dt;
+        e.bossDashTimer -= dt;
+        if (e.bossDashTimer <= 0 && dist < 420) {
+          e.bossDashTimer = 4.4;
+          e.bossTelegraph = {
+            type: "dash",
+            action: "dash",
+            angle: aimAngle,
+            range: Math.round(e.speed * 3.3 * 0.5),
+            width: e.radius * 1.4,
+            timer: 0.38,
+            maxTimer: 0.38,
+            dashDur: 0.5,
+            dashMult: 3.3,
+            color: "#f472b6",
+          };
+          return;
+        }
+      }
+      e.bossSkillTimer -= dt;
+      if (e.bossSkillTimer <= 0 && e.bossDashActive <= 0) {
+        e.bossSkillTimer = 2.2;
+        e.bossPhaseToggle = !e.bossPhaseToggle;
+        if (e.bossPhaseToggle) {
+          e.bossTelegraph = {
+            type: "cone",
+            action: "mirror_breath",
+            angle: aimAngle,
+            halfArc: 0.46,
+            range: 270,
+            timer: 0.38,
+            maxTimer: 0.38,
+            color: "#fde047",
+          };
+        } else {
+          e.bossTelegraph = {
+            type: "ring",
+            action: "mirror_ring",
+            angle: aimAngle,
+            spokes: 12,
+            range: 150,
+            timer: 0.38,
+            maxTimer: 0.38,
+            phaseToggle: true,
+            color: "#f472b6",
+          };
+        }
+      }
     }
   }
 
@@ -1141,7 +1590,13 @@ export class EnemyManager {
             ? "rgba(253, 224, 71, 0.24)"
             : prop.theme === "forest"
               ? "rgba(163, 230, 53, 0.16)"
-              : "rgba(255, 214, 130, 0.18)";
+              : prop.theme === "beach"
+                ? "rgba(56, 189, 248, 0.22)"
+                : prop.theme === "volcano"
+                  ? "rgba(249, 115, 22, 0.26)"
+                  : prop.theme === "closet"
+                    ? "rgba(244, 114, 182, 0.24)"
+                    : "rgba(255, 214, 130, 0.18)";
       ctx.fillStyle = auraColor;
       ctx.beginPath();
       ctx.arc(px, py, 21, 0, Math.PI * 2);
@@ -1186,6 +1641,31 @@ export class EnemyManager {
         ctx.stroke();
         ctx.fillStyle = "#a3e635";
         ctx.fillRect(px - 8, py - 12, 16, 5);
+      } else if (prop.theme === "beach") {
+        ctx.fillStyle = "#d99257";
+        ctx.strokeStyle = "#3b1d14";
+        ctx.lineWidth = 2;
+        ctx.fillRect(px - 12, py - 10, 24, 20);
+        ctx.strokeRect(px - 12, py - 10, 24, 20);
+        ctx.fillStyle = "#fb7185";
+        ctx.fillRect(px - 6, py - 15, 12, 6);
+      } else if (prop.theme === "volcano") {
+        ctx.fillStyle = "#f97316";
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px, py - 16);
+        ctx.lineTo(px + 12, py + 4);
+        ctx.lineTo(px - 12, py + 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (prop.theme === "closet") {
+        ctx.fillStyle = "#be185d";
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2;
+        ctx.fillRect(px - 12, py - 10, 24, 20);
+        ctx.strokeRect(px - 12, py - 10, 24, 20);
       } else {
         ctx.fillStyle = "#b45309";
         ctx.strokeStyle = "#3b1c0e";
@@ -1400,7 +1880,17 @@ export class EnemyManager {
 
     // 敵本体
     for (const e of this.enemies) {
-      const animSpeed = e.kind === "bat" || e.kind === "wolf" || e.kind === "crystal_dragon" ? 7 : 4;
+      const animSpeed =
+        e.kind === "bat" ||
+        e.kind === "wolf" ||
+        e.kind === "crystal_dragon" ||
+        e.kind === "jellyfish" ||
+        e.kind === "imp" ||
+        e.kind === "phantom_doll" ||
+        e.kind === "inferno_phoenix" ||
+        e.kind === "grand_mirror_queen"
+          ? 7
+          : 4;
       const frameIdx = Math.floor(e.animTime * animSpeed) % 2;
       const sprite = getEnemySprite(e.kind, e.variant, frameIdx, e.hitFlash > 0);
       const enemyUsePng = isEnemyPngReady(e.kind);

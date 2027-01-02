@@ -96,6 +96,7 @@
           <div class="hud-stat-chip">💀 <span id="hud-kills">0</span></div>
           <div class="hud-stat-chip">🪙 <span id="hud-gold">0</span></div>
           <div class="hud-stat-chip">🎁 <span id="hud-chests">0</span></div>
+          <div class="hud-stat-chip" title="獲得した幻影の糸">🧵 <span id="hud-threads">0</span></div>
           <button id="btn-pause-battle" class="icon-btn" title="一時停止 (ESC / P)">⏸</button>
           <button id="btn-mute-battle" class="icon-btn" title="サウンド切替">🔊</button>
           <button id="btn-retreat" class="icon-btn danger" title="拠点へ帰還">🏠</button>
@@ -135,6 +136,7 @@
         </div>
         <div class="header-actions">
           <div class="gold-display">🪙 <span id="camp-gold">0</span> G</div>
+          <div class="thread-display" title="幻影の糸：図鑑から装備の重ね着を解放する素材（ボス撃破で入手）">🧵 <span id="camp-threads">0</span></div>
           <button id="btn-debug-wardrobe" class="pixel-btn small debug-btn hidden" title="デバッグモード：全衣装を着せ替え試着（通常セーブは保護されます）">🧪 デバッグ試着</button>
           <button id="btn-open-shop" class="pixel-btn small primary" title="ゴールドで装備ボックスを購入">🛍️ ショップ</button>
           <button id="btn-open-codex" class="pixel-btn small gold">📖 図鑑・実績 <span id="codex-badge" class="notif-dot hidden">!</span></button>
@@ -233,7 +235,7 @@
             <div class="stage-selector">
               <label for="stage-select">出撃ステージ:</label>
               <select id="stage-select" class="pixel-select"></select>
-              <button id="btn-toggle-hard" class="pixel-btn tiny hidden" title="ハードモード切替（敵強化・獲得G×1.6・高レア率UP）">難易度: 通常</button>
+              <button id="btn-toggle-hard" class="pixel-btn tiny hidden" title="難易度切替（通常 / ハード / エンドレス）">難易度: 通常</button>
               <span id="stage-desc" class="stage-desc"></span>
             </div>
             <button id="btn-sortie" class="pixel-btn primary large">⚔️ バトルへ出撃！</button>

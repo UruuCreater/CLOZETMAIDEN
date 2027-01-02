@@ -39,6 +39,9 @@ export function buildSavePayload(state) {
     presets: Array.isArray(state.presets) ? state.presets : [null, null, null],
     discoveredElements: Array.isArray(state.discoveredElements) ? state.discoveredElements : [],
     discoveredItems: Array.isArray(state.discoveredItems) ? state.discoveredItems : [],
+    mirageThreads: Math.max(0, Math.floor(Number(state.mirageThreads) || 0)),
+    epicDiscoveredItems: Array.isArray(state.epicDiscoveredItems) ? state.epicDiscoveredItems : [],
+    unlockedLayeredItems: Array.isArray(state.unlockedLayeredItems) ? state.unlockedLayeredItems : [],
     layered: state.layered && typeof state.layered === "object" ? state.layered : {},
     career: state.career || {
       totalKills: 0,
@@ -67,7 +70,13 @@ export function buildSavePayload(state) {
     bgmVolume: clampVolume(state.bgmVolume, 1),
     seVolume: clampVolume(state.seVolume, 1),
     showReachCircle: state.showReachCircle ?? true,
-    hardMode: Boolean(state.hardMode),
+    difficulty:
+      state.difficulty === "hard" || state.difficulty === "endless"
+        ? state.difficulty
+        : state.hardMode
+          ? "hard"
+          : "normal",
+    hardMode: state.difficulty ? state.difficulty === "hard" : Boolean(state.hardMode),
     clearedHardStages: Array.isArray(state.clearedHardStages) ? state.clearedHardStages : [],
   };
 }

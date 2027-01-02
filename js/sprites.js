@@ -1131,6 +1131,15 @@ const PNG_LAYER_MANIFEST = {
     king_slime: { file: "enemy_king_slime.png", baseHex: "#60a5fa", size: 96, anim: "squish" },
     treant: { file: "enemy_treant.png", baseHex: "#54a848", size: 96, anim: "heavy" },
     crystal_dragon: { file: "enemy_crystal_dragon.png", baseHex: "#38bdf8", size: 96, anim: "flap" },
+    coral_crab: { file: "enemy_coral_crab.png", baseHex: "#f97316", size: 64, anim: "hop" },
+    jellyfish: { file: "enemy_jellyfish.png", baseHex: "#38bdf8", size: 64, anim: "flap" },
+    kraken_queen: { file: "enemy_kraken_queen.png", baseHex: "#0ea5e9", size: 96, anim: "squish" },
+    imp: { file: "enemy_imp.png", baseHex: "#ef4444", size: 64, anim: "flap" },
+    lava_knight: { file: "enemy_lava_knight.png", baseHex: "#f97316", size: 64, anim: "heavy" },
+    inferno_phoenix: { file: "enemy_inferno_phoenix.png", baseHex: "#f97316", size: 96, anim: "flap" },
+    phantom_doll: { file: "enemy_phantom_doll.png", baseHex: "#f472b6", size: 64, anim: "flap" },
+    mirror_knight: { file: "enemy_mirror_knight.png", baseHex: "#e2e8f0", size: 64, anim: "run", keepLowSat: true },
+    grand_mirror_queen: { file: "enemy_grand_mirror_queen.png", baseHex: "#f472b6", size: 96, anim: "flap" },
   },
   item: {
     chest: { file: "item_chest.png", size: 64 },
@@ -1140,6 +1149,9 @@ const PNG_LAYER_MANIFEST = {
     prop_forest: { file: "prop_forest.png", size: 64 },
     prop_cave: { file: "prop_cave.png", size: 64 },
     prop_astral: { file: "prop_astral.png", size: 64 },
+    prop_beach: { file: "prop_beach.png", size: 64 },
+    prop_volcano: { file: "prop_volcano.png", size: 64 },
+    prop_closet: { file: "prop_closet.png", size: 64 },
   },
 };
 
@@ -1152,6 +1164,27 @@ const ENEMY_VARIANT_TINTS = {
   "wolf:crimson": { mode: "tint_low_sat", targetHex: "#a83c58", strength: 0.48 },
   "skeleton:azure": { mode: "tint_low_sat", targetHex: "#7dd3fc", strength: 0.45 },
   "golem:amethyst": { mode: "hue", targetHex: "#c084fc", hueRange: [175, 235] },
+  "coral_crab:azure": { mode: "hue", targetHex: "#38bdf8", hueRange: [340, 38] },
+  "jellyfish:pink": { mode: "hue", targetHex: "#f472b6", hueRange: [165, 235] },
+  "imp:violet": { mode: "hue", targetHex: "#a855f7", hueRange: [340, 38] },
+  "lava_knight:obsidian": { mode: "hue", targetHex: "#38bdf8", hueRange: [10, 62] },
+  "phantom_doll:midnight": { mode: "hue", targetHex: "#6366f1", hueRange: [300, 20] },
+  "mirror_knight:crimson": { mode: "tint_low_sat", targetHex: "#f43f5e", strength: 0.45 },
+  // ボス連戦用色違いバリエーション
+  "king_slime:emerald": { mode: "hue", targetHex: "#34d399", hueRange: [180, 245] },
+  "treant:autumn": { mode: "hue", targetHex: "#f97316", hueRange: [65, 165] },
+  "crystal_dragon:amethyst": { mode: "hue", targetHex: "#c084fc", hueRange: [175, 245] },
+  "crystal_dragon:emerald": { mode: "hue", targetHex: "#34d399", hueRange: [175, 245] },
+  "crystal_dragon:azure": { mode: "hue", targetHex: "#22d3ee", hueRange: [175, 315] },
+  "crystal_dragon:crimson": { mode: "hue", targetHex: "#fb7185", hueRange: [175, 245] },
+  "kraken_queen:coral": { mode: "hue", targetHex: "#fb7185", hueRange: [175, 255] },
+  "kraken_queen:abyss": { mode: "hue", targetHex: "#8b5cf6", hueRange: [175, 255] },
+  "inferno_phoenix:azure": { mode: "hue", targetHex: "#38bdf8", hueRange: [340, 58] },
+  "inferno_phoenix:gold": { mode: "hue", targetHex: "#facc15", hueRange: [340, 35] },
+  "inferno_phoenix:violet": { mode: "hue", targetHex: "#a855f7", hueRange: [340, 58] },
+  "grand_mirror_queen:sapphire": { mode: "hue", targetHex: "#38bdf8", hueRange: [265, 355] },
+  "grand_mirror_queen:emerald": { mode: "hue", targetHex: "#34d399", hueRange: [265, 355] },
+  "grand_mirror_queen:eclipse": { mode: "hue", targetHex: "#6366f1", hueRange: [265, 355] },
 };
 
 // 髪色テーマごとのHSV変換パラメータ（元画像は sakura ピンク H≈340°）

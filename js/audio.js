@@ -9,6 +9,12 @@ export function getBattleBgmTrack(stage) {
       return "battle_cave";
     case "astral":
       return "battle_astral";
+    case "beach":
+      return "battle_beach";
+    case "volcano":
+      return "battle_volcano";
+    case "closet":
+      return "battle_closet";
     case "meadow":
     default:
       return "battle_meadow";
@@ -208,6 +214,114 @@ const BGM_TRACKS = {
       ],
     },
     drums: "KHHHKHSHKHHHKHSHKHHHKHSHKHHHKHSHKHHHKHSHKHHHKHSHKHHHKHSHKHSKKHSS",
+  },
+  // Stage 5: 常夏のサンゴビーチ — 明るく弾けるトロピカル・リズム（Gメジャー・32ステップ）
+  battle_beach: {
+    tempoMs: 156,
+    lead: {
+      wave: "triangle", gain: 0.021, len: 0.72,
+      notes: [
+        N.G5, N._, N.B5, N.D6, N.E6, N._, N.D6, N.B5,
+        N.C6, N._, N.A5, N.Fs5, N.A5, N.B5, N.G5, N._,
+        N.E6, N._, N.D6, N.B5, N.C6, N._, N.A5, N._,
+        N.G5, N.A5, N.B5, N.D6, N.E6, N.D6, N.B5, N._,
+      ],
+    },
+    arp: {
+      wave: "sine", gain: 0.012, len: 0.45,
+      notes: [
+        N.G4, N.B4, N.D5, N.G5, N._, N.D5, N.B4, N.G4,
+        N.C5, N.E5, N.G5, N.C6, N._, N.G5, N.E5, N.C5,
+        N.D5, N.Fs5, N.A5, N.D6, N._, N.A5, N.Fs5, N.D5,
+        N.G4, N.B4, N.D5, N.G5, N.D5, N.B4, N.G4, N._,
+      ],
+    },
+    bass: {
+      wave: "triangle", gain: 0.022, len: 0.65,
+      notes: [
+        N.G3, N._, N.D3, N.G3, N._, N.D3, N.G3, N._,
+        N.C3, N._, N.G3, N.C3, N._, N.G3, N.C3, N._,
+        N.D3, N._, N.A3, N.D3, N._, N.A3, N.D3, N._,
+        N.G3, N._, N.D3, N.G3, N.B3, N.A3, N.G3, N._,
+      ],
+    },
+    drums: "K.HS.KH.K.HS.KHHK.HS.KH.K.HSKKHS",
+  },
+  // Stage 6: 紅蓮の溶岩神殿 — 熱いマイナー・ロック調チップチューン（Eマイナー・32ステップ）
+  battle_volcano: {
+    tempoMs: 128,
+    lead: {
+      wave: "sawtooth", gain: 0.013, len: 0.72,
+      notes: [
+        N.E5, N._, N.G5, N.A5, N.B5, N._, N.A5, N.G5,
+        N.Fs5, N._, N.D5, N.E5, N.G5, N._, N.Fs5, N._,
+        N.E5, N.G5, N.B5, N.E6, N.D6, N._, N.B5, N.G5,
+        N.A5, N.G5, N.Fs5, N.D5, N.E5, N._, N._, N._,
+      ],
+    },
+    arp: {
+      wave: "square", gain: 0.008, len: 0.45,
+      notes: [
+        N.E4, N.B4, N.E5, N.B4, N.E4, N.B4, N.G5, N.B4,
+        N.D4, N.A4, N.D5, N.A4, N.D4, N.A4, N.Fs5, N.A4,
+        N.C4, N.G4, N.C5, N.G4, N.C4, N.G4, N.E5, N.G4,
+        N.B3, N.Fs4, N.B4, N.Fs4, N.E4, N.G4, N.B4, N._,
+      ],
+    },
+    bass: {
+      wave: "sawtooth", gain: 0.016, len: 0.78,
+      notes: [
+        N.E3, N.E3, N._, N.E3, N.E3, N.G3, N.E3, N._,
+        N.D3, N.D3, N._, N.D3, N.D3, N.Fs3, N.D3, N._,
+        N.C3, N.C3, N._, N.C3, N.C3, N.E3, N.C3, N._,
+        N.B2, N.B2, N.D3, N.B2, N.E3, N.D3, N.B2, N._,
+      ],
+    },
+    drums: "KHSKKHS.KHSKKHSSKHSKKHS.KHSSKKSS",
+  },
+  // Stage 7: 夢幻のクロゼット回廊 — 華やかで疾走感のあるフィナーレ（Aマイナー・48ステップ）
+  battle_closet: {
+    tempoMs: 132,
+    lead: {
+      wave: "square", gain: 0.013, len: 1.05, echo: true,
+      notes: [
+        N.A5, N._, N.C6, N.E6, N._, N.D6,
+        N.C6, N._, N.B5, N.A5, N._, N.G5,
+        N.F5, N._, N.A5, N.C6, N._, N.B5,
+        N.E5, N._, N.Gs5, N.B5, N._, N._,
+        N.A5, N.C6, N.E6, N.A6, N._, N.G6,
+        N.F6, N._, N.E6, N.D6, N._, N.C6,
+        N.B5, N.D6, N.F6, N.E6, N._, N.D6,
+        N.E6, N._, N.C6, N.B5, N.A5, N._,
+      ],
+    },
+    arp: {
+      wave: "triangle", gain: 0.011, len: 0.6,
+      notes: [
+        N.A4, N.C5, N.E5, N.A5, N.E5, N.C5,
+        N.G4, N.B4, N.D5, N.G5, N.D5, N.B4,
+        N.F4, N.A4, N.C5, N.F5, N.C5, N.A4,
+        N.E4, N.Gs4, N.B4, N.E5, N.B4, N.Gs4,
+        N.A4, N.C5, N.E5, N.A5, N.C6, N.E5,
+        N.F4, N.A4, N.C5, N.F5, N.A5, N.C5,
+        N.D4, N.F4, N.A4, N.D5, N.F5, N.A4,
+        N.E4, N.Gs4, N.B4, N.E5, N.B4, N.E4,
+      ],
+    },
+    bass: {
+      wave: "sawtooth", gain: 0.012, len: 0.85,
+      notes: [
+        N.A3, N._, N.E3, N.A3, N._, N.E3,
+        N.G3, N._, N.D3, N.G3, N._, N.D3,
+        N.F3, N._, N.C3, N.F3, N._, N.C3,
+        N.E3, N._, N.B2, N.E3, N._, N.Gs3,
+        N.A3, N._, N.E3, N.A3, N._, N.G3,
+        N.F3, N._, N.C3, N.F3, N._, N.E3,
+        N.D3, N._, N.A2, N.D3, N._, N.F3,
+        N.E3, N._, N.B2, N.E3, N.A3, N._,
+      ],
+    },
+    drums: "K.HS.HK.HS.HK.HS.HK.HSSHK.HS.HK.HS.HK.HS.HKHSSKS",
   },
   boss: {
     tempoMs: 132,

@@ -66,7 +66,7 @@ export const EQUIPMENT_SERIES = [
     name: "普段着（カジュアル）",
     parts: { head: "casual_beret", body: "casual_top", arms: "casual_watch", waist: "casual_denim_skirt", feet: "casual_shoes" },
     bonuses: [
-      { count: 2, label: "移動速度 +12 / 回収範囲 +24px", stats: { moveSpeed: 12, pickupRange: 24 } },
+      { count: 2, label: "移動速度 +12 / 回収範囲 +10px", stats: { moveSpeed: 12, pickupRange: 10 } },
       { count: 4, label: "経験値 +15% / 回避率 +6%", stats: { expBonus: 0.15, dodge: 0.06 } },
     ],
   },
@@ -84,7 +84,7 @@ export const EQUIPMENT_SERIES = [
     name: "スイーツカフェ",
     parts: { head: "cafe_bunny_ears", body: "cafe_blouse", arms: "cafe_wrist_frill", waist: "cafe_apron_skirt", feet: "cafe_shoes" },
     bonuses: [
-      { count: 2, label: "最大HP +30 / 回収範囲 +28px", stats: { maxHp: 30, pickupRange: 28 } },
+      { count: 2, label: "最大HP +30 / 回収範囲 +12px", stats: { maxHp: 30, pickupRange: 12 } },
       { count: 4, label: "攻撃速度 +12% / 経験値 +18%", stats: { attackSpeed: 0.12, expBonus: 0.18 } },
     ],
   },
@@ -147,7 +147,7 @@ export const EQUIPMENT_SERIES = [
     name: "パイレーツ",
     parts: { head: "pirate_hat", body: "pirate_top", arms: "pirate_cuffs", waist: "pirate_skirt", feet: "pirate_boots" },
     bonuses: [
-      { count: 2, label: "攻撃力 +9 / 回収範囲 +26px", stats: { atk: 9, pickupRange: 26 } },
+      { count: 2, label: "攻撃力 +9 / 回収範囲 +10px", stats: { atk: 9, pickupRange: 10 } },
       { count: 4, label: "クリ率 +11% / 経験値 +16%", stats: { critRate: 0.11, expBonus: 0.16 } },
     ],
   },
@@ -166,7 +166,7 @@ export const EQUIPMENT_SERIES = [
     parts: { head: "cat_ears", body: "maid", arms: "frill_cuffs", waist: "skirt_frill", feet: "kneesocks" },
     extraParts: { head: ["maid_band"] },
     bonuses: [
-      { count: 2, label: "攻撃速度 +10% / 回収範囲 +24px", stats: { attackSpeed: 0.1, pickupRange: 24 } },
+      { count: 2, label: "攻撃速度 +10% / 回収範囲 +10px", stats: { attackSpeed: 0.1, pickupRange: 10 } },
       { count: 4, label: "攻撃力 +12 / 回避率 +8%", stats: { atk: 12, dodge: 0.08 } },
     ],
   },
@@ -184,7 +184,7 @@ export const EQUIPMENT_SERIES = [
     name: "プリンセス",
     parts: { head: "tiara", body: "dress", arms: null, waist: "ribbon_sash", feet: "heels" },
     bonuses: [
-      { count: 2, label: "最大HP +35 / 回収範囲 +30px", stats: { maxHp: 35, pickupRange: 30 } },
+      { count: 2, label: "最大HP +35 / 回収範囲 +12px", stats: { maxHp: 35, pickupRange: 12 } },
       { count: 4, label: "攻撃力 +16 / 経験値 +20%", stats: { atk: 16, expBonus: 0.2 } },
     ],
   },
@@ -194,7 +194,7 @@ export const EQUIPMENT_SERIES = [
     parts: { head: "flower_crown", body: "jacket", arms: null, waist: "belt_pouch", feet: "sneakers" },
     bonuses: [
       { count: 2, label: "移動速度 +14 / クリ率 +6%", stats: { moveSpeed: 14, critRate: 0.06 } },
-      { count: 4, label: "攻撃速度 +14% / 回収範囲 +36px", stats: { attackSpeed: 0.14, pickupRange: 36 } },
+      { count: 4, label: "攻撃速度 +14% / 回収範囲 +16px", stats: { attackSpeed: 0.14, pickupRange: 16 } },
     ],
   },
   {
@@ -229,7 +229,7 @@ export const EQUIPMENT_SERIES = [
     name: "風呂上り（バスタオル）",
     parts: { head: "bath_head_towel", body: "bath_towel_top", arms: "bath_wristband", waist: "bath_towel_bottom", feet: "bath_slippers" },
     bonuses: [
-      { count: 2, label: "最大HP +40 / 回収範囲 +30px", stats: { maxHp: 40, pickupRange: 30 } },
+      { count: 2, label: "最大HP +40 / 回収範囲 +12px", stats: { maxHp: 40, pickupRange: 12 } },
       { count: 4, label: "回避率 +10% / 攻撃速度 +14%", stats: { dodge: 0.1, attackSpeed: 0.14 } },
     ],
   },
@@ -239,7 +239,7 @@ export const EQUIPMENT_SERIES = [
     parts: { head: "cami_headband", body: "camisole_top", arms: "cami_scrunchie", waist: "cami_shorts", feet: "cami_socks" },
     bonuses: [
       { count: 2, label: "移動速度 +14 / 回避率 +7%", stats: { moveSpeed: 14, dodge: 0.07 } },
-      { count: 4, label: "攻撃速度 +15% / 回収範囲 +32px", stats: { attackSpeed: 0.15, pickupRange: 32 } },
+      { count: 4, label: "攻撃速度 +15% / 回収範囲 +14px", stats: { attackSpeed: 0.15, pickupRange: 14 } },
     ],
   },
   {
@@ -484,7 +484,7 @@ export const WEAPON_UNIQUE_EFFECTS = {
     id: "soul_drain",
     icon: "🩸",
     name: "ソウルドレイン",
-    desc: "与ダメージの6%分HPを吸収（上限5%）し、攻撃リーチが+15%広がる。",
+    desc: "与ダメージの6%分HPを吸収（上限5%）し、HPが満タンでない時は与ダメージ+30%＆攻撃リーチ+15%。",
   },
   parasol_lance: {
     id: "elegant_guard",
@@ -1973,7 +1973,7 @@ const RANDOM_OP_POOL = [
   { key: "moveSpeed", label: "移動速度", min: 6, max: 18, format: (v) => `+${Math.round(v)}` },
   { key: "maxHp", label: "最大HP", min: 12, max: 35, format: (v) => `+${Math.round(v)}` },
   { key: "atk", label: "攻撃力", min: 3, max: 10, format: (v) => `+${Math.round(v)}` },
-  { key: "pickupRange", label: "回収範囲", min: 12, max: 32, format: (v) => `+${Math.round(v)}` },
+  { key: "pickupRange", label: "回収範囲", min: 5, max: 14, format: (v) => `+${Math.round(v)}` },
 ];
 
 let uidCounter = 1;
@@ -2008,6 +2008,8 @@ export function createItem({ slot, templateIndex = null, paletteIndex = null, ra
     for (const [k, v] of Object.entries(tpl.baseStats)) {
       if (k === "critRate" || k === "dodge" || k === "attackSpeed") {
         baseStats[k] = Number((v * Math.sqrt(scale)).toFixed(3));
+      } else if (k === "pickupRange") {
+        baseStats[k] = Math.max(4, Math.round(v * 0.4 * Math.sqrt(scale)));
       } else {
         baseStats[k] = Math.max(1, Math.round(v * scale));
       }
@@ -2049,6 +2051,8 @@ export function getEffectiveItemStats(item) {
   for (const [k, v] of Object.entries(item.baseStats || {})) {
     if (k === "critRate" || k === "dodge" || k === "attackSpeed") {
       stats[k] = Number((v * lvMult).toFixed(3));
+    } else if (k === "pickupRange") {
+      stats[k] = Math.round(v * (1 + (item.level || 0) * 0.03));
     } else {
       stats[k] = Math.round(v * lvMult);
     }
@@ -2166,6 +2170,8 @@ export function applyItemSynthesize(item) {
       nextStats[k] = v;
     } else if (k === "critRate" || k === "dodge" || k === "attackSpeed") {
       nextStats[k] = Number((v * Math.sqrt(ratio)).toFixed(3));
+    } else if (k === "pickupRange") {
+      nextStats[k] = Math.max(4, Math.round(v * Math.sqrt(ratio)));
     } else {
       nextStats[k] = Math.max(1, Math.round(v * ratio));
     }
@@ -2334,7 +2340,7 @@ export const SHOP_BOXES = [
     id: "wardrobe",
     icon: "👗",
     name: "未所持ピックアップ衣装箱",
-    price: 300,
+    price: 1200,
     desc: "図鑑未登録の防具を優先排出（Rare以上確定・コンプ時は全防具から抽選）",
     rarityWeights: { common: 0, uncommon: 0, rare: 54, epic: 34, legendary: 12 },
     unownedPriority: true,

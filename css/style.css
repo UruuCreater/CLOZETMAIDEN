@@ -156,6 +156,29 @@ canvas {
   min-width: 0;
 }
 
+.pixel-input {
+  background: var(--bg-dark);
+  color: var(--text-main);
+  border: 2px solid var(--border-pixel);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.pixel-input:focus {
+  border-color: var(--border-highlight);
+  box-shadow: 0 0 0 2px rgba(255, 158, 196, 0.25);
+}
+
+.preset-rename-input {
+  width: 100%;
+  margin: 4px 0 14px;
+}
+
 /* ==================== バトルHUD ==================== */
 #battle-hud {
   position: absolute;
@@ -387,6 +410,20 @@ canvas {
   font-size: 11px;
 }
 
+.controls-hint-mobile {
+  display: none;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .controls-hint-pc {
+    display: none;
+  }
+
+  .controls-hint-mobile {
+    display: inline;
+  }
+}
+
 /* ==================== 拠点画面（CAMP） ==================== */
 .overlay-screen {
   position: absolute;
@@ -549,23 +586,51 @@ canvas {
 }
 
 .preset-bar {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.preset-row {
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
-  font-size: 10px;
 }
 
-.preset-group {
+.preset-visual-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e9d5ff;
+  cursor: pointer;
+}
+
+.preset-visual-toggle input {
+  margin: 0;
+  accent-color: var(--accent-pink);
+  cursor: pointer;
+}
+
+.preset-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 3px 6px;
+  font-size: 11px;
 }
 
 .preset-bar .pixel-btn.tiny {
-  padding: 3px 5px;
+  flex: 0 0 auto;
+  padding: 4px 6px;
   font-size: 10px;
+  white-space: nowrap;
 }
 
 .notif-dot {
@@ -802,6 +867,45 @@ canvas {
   border-radius: 4px;
 }
 
+.item-cmp-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.item-cmp-badge.is-up {
+  color: #6ee7b7;
+}
+
+.item-cmp-badge.is-down {
+  color: #fb7185;
+}
+
+.item-synth-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: linear-gradient(180deg, #f59e0b, #b45309);
+  border: 1px solid #fef08a;
+  color: #fffbeb;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.1;
+  pointer-events: none;
+}
+
+.item-card.equipped-mark .item-synth-badge {
+  top: auto;
+  bottom: 4px;
+}
+
 .item-card-slot {
   font-size: 10px;
   color: var(--text-muted);
@@ -921,6 +1025,8 @@ canvas {
   border: 2px solid var(--border-highlight);
   border-radius: 8px;
   padding: 8px 12px;
+  image-rendering: pixelated;
+  transition: border-color 0.2s;
 }
 
 .stage-selector {
@@ -930,12 +1036,25 @@ canvas {
   gap: 8px;
   font-size: 13px;
   font-weight: 700;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
 }
 
 .stage-desc {
   font-size: 11px;
   font-weight: 400;
-  color: var(--text-muted);
+  color: #f1e8ff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
+}
+
+.stage-ach-chip {
+  background: rgba(24, 15, 38, 0.78);
+  border: 1px solid var(--accent-gold);
+  color: var(--accent-gold);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 /* ==================== モーダル ==================== */
@@ -1043,6 +1162,45 @@ canvas {
 
 .element-card {
   border-color: #c084fc;
+}
+
+.element-ult-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 6px 10px;
+  background: rgba(20, 13, 34, 0.72);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.ult-prog-label {
+  color: #fde047;
+  font-weight: 800;
+}
+
+.ult-prog-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(42, 30, 62, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  color: #d8c7eb;
+  font-weight: 700;
+}
+
+.ult-prog-chip.is-ready {
+  background: rgba(88, 28, 135, 0.85);
+  border-color: #fde047;
+  color: #fef08a;
+}
+
+.ult-prog-done {
+  color: #fef08a;
+  font-weight: 800;
 }
 
 .choice-badge {
@@ -2762,6 +2920,129 @@ canvas {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.low-hp-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  box-shadow: inset 0 0 90px 26px rgba(225, 29, 72, 0.58);
+  animation: lowHpPulse 1.05s ease-in-out infinite;
+}
+
+@keyframes lowHpPulse {
+  0%, 100% { opacity: 0.42; }
+  50% { opacity: 0.92; }
+}
+
+.pause-upgrades-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.pause-upgrade-chip {
+  background: #20152e;
+  border: 1px solid var(--border-pixel);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f3e8ff;
+}
+
+/* 図鑑シリーズ別切替 */
+.codex-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.codex-series-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px dashed rgba(192, 132, 252, 0.35);
+}
+
+.codex-series-head .panel-subtitle {
+  margin: 0;
+}
+
+.codex-series-bonuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 10.5px;
+  color: #fde68a;
+}
+
+.codex-series-bonus-chip {
+  background: rgba(32, 21, 46, 0.85);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+
+/* フォトモードモーダル */
+.photo-card {
+  width: min(560px, 95vw);
+}
+
+.photo-canvas-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 10px;
+  border: 2px solid var(--border-pixel);
+  background-color: #261b36;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.08) 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+#photo-canvas {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
+.photo-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.photo-ctrl-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e9d5ff;
+}
+
+@media (max-width: 560px) {
+  .photo-controls-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .pause-sound-head {

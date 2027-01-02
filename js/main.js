@@ -1,6 +1,6 @@
 // メインループ・状態管理（CAMP / BATTLE / LEVELUP / RESULT）・入力（キーボード＋バーチャルジョイスティック）
 
-import { CharacterSpriteCache, onSpritesAssetsReady, HAIR_THEMES } from "./sprites.js?v=0.2.0";
+import { CharacterSpriteCache, onSpritesAssetsReady, HAIR_THEMES } from "./sprites.js?v=0.3.0";
 import {
   SLOTS,
   EQUIPMENT_SERIES,
@@ -27,17 +27,17 @@ import {
   rollShopBoxItem,
   RARITIES,
   WEAPON_TYPES,
-} from "./items.js?v=0.2.0";
-import { Player, LEVELUP_UPGRADES } from "./player.js?v=0.2.0";
-import { EnemyManager } from "./enemy.js?v=0.2.0";
-import { ElementSystem } from "./elements.js?v=0.2.0";
-import { STAGES, buildEffectiveStage, normalizeDifficulty, getLayeredThreadCost } from "./stages.js?v=0.2.0";
-import { sound, getBattleBgmTrack } from "./audio.js?v=0.2.0";
-import { loadSaveData, saveGameData, clearSaveData, exportSaveDataJson, parseAndValidateSaveData } from "./storage.js?v=0.2.0";
-import { GameUI, ACHIEVEMENTS, isAchievementUnlocked, getActiveAchievementPassives } from "./ui.js?v=0.2.0";
+} from "./items.js?v=0.3.0";
+import { Player, LEVELUP_UPGRADES } from "./player.js?v=0.3.0";
+import { EnemyManager } from "./enemy.js?v=0.3.0";
+import { ElementSystem } from "./elements.js?v=0.3.0";
+import { STAGES, buildEffectiveStage, normalizeDifficulty, getLayeredThreadCost } from "./stages.js?v=0.3.0";
+import { sound, getBattleBgmTrack } from "./audio.js?v=0.3.0";
+import { loadSaveData, saveGameData, clearSaveData, exportSaveDataJson, parseAndValidateSaveData, PRESET_SLOT_COUNT, normalizePresets } from "./storage.js?v=0.3.0";
+import { GameUI, ACHIEVEMENTS, isAchievementUnlocked, getActiveAchievementPassives, getUnlockedAchievementCount, isStageUnlocked, getHighestUnlockedStageIndex, getAllowedDifficultiesForStage, resolveStageDifficulty } from "./ui.js?v=0.3.0";
 
 // ==================== アプリバージョン＆デバッグモード設定 ====================
-export const APP_VERSION = "v0.2.0";
+export const APP_VERSION = "v0.3.0";
 // 通常公開時は無効。URL末尾に ?debug=1 を付けてアクセスした場合のみデバッグ試着を有効化
 export const DEBUG_MODE_ENABLED = new URLSearchParams(window.location.search).get("debug") === "1";
 
@@ -53,6 +53,7 @@ let appState = null;
 let debugActive = false;
 let debugState = null;
 let debugSeriesColorIdx = 0;
+let lastRandomSeriesId = null;
 let currentStageIndex = 0;
 let currentBattleStage = STAGES[0];
 
@@ -67,6 +68,10 @@ let elementRerolls = 2;
 let battleElapsed = 0;
 let victoryDelayTimer = -1;
 let screenShake = 0;
+let hitStopTimer = 0;
+let slowMoTimer = 0;
+let bossFlashAlpha = 0;
+let lastSeenBossKills = 0;
 let animClock = 0;
 
 // キーボード＆バーチャルジョイスティック入力
@@ -172,7 +177,12 @@ function unlockLayeredWithThread(slot, entryKey) {
       sound.playChest();
       persist();
       renderActiveCamp();
-      if (ui.isCodexModalOpen()) {
+      if (ui.isPhotoModalOpen()) {
+      e.preventDefault();
+      ui.closePhotoModal();
+      return;
+    }
+    if (ui.isCodexModalOpen()) {
         ui.renderCodex(appState, spriteCache);
       }
       ui.showGlobalToast(`✨ 「${entry.name}」の重ね着を作成しました！`);
@@ -195,7 +205,7 @@ function initAppState() {
       equipped: loaded.equipped || {},
       inventory: loaded.inventory || [],
       hairTheme: loaded.hairTheme || "sakura",
-      presets: Array.isArray(loaded.presets) ? loaded.presets : [null, null, null],
+      presets: normalizePresets(loaded.presets),
       discoveredElements: Array.isArray(loaded.discoveredElements) ? loaded.discoveredElements : [],
       discoveredItems: Array.isArray(loaded.discoveredItems) ? loaded.discoveredItems : [],
       mirageThreads: Math.max(0, Math.floor(Number(loaded.mirageThreads) || 0)),
@@ -207,6 +217,12 @@ function initAppState() {
         bossKills: loaded.career?.bossKills || 0,
         maxUpgrade: loaded.career?.maxUpgrade || 0,
         endlessBestSec: loaded.career?.endlessBestSec || 0,
+        endlessBestByStage:
+          loaded.career?.endlessBestByStage && typeof loaded.career.endlessBestByStage === "object"
+            ? { ...loaded.career.endlessBestByStage }
+            : {},
+        justDodgeCount: loaded.career?.justDodgeCount || 0,
+        enragedBossKills: loaded.career?.enragedBossKills || 0,
         shopBuys: loaded.career?.shopBuys || 0,
         battlesPlayed: loaded.career?.battlesPlayed || 0,
         maxBattleLevel: loaded.career?.maxBattleLevel || 0,
@@ -280,6 +296,10 @@ function initAppState() {
     if (cleanedLegacy || addedDiscovered || repairedEquipped || addedEpicFromInv || addedLayeredFromEq) {
       persist();
     }
+    appState.unlockedStageIndex = getHighestUnlockedStageIndex(appState);
+    if (!isStageUnlocked(appState.lastStageIndex, appState)) {
+      appState.lastStageIndex = appState.unlockedStageIndex;
+    }
   } else {
     const starter = createStarterInventory();
     appState = {
@@ -290,7 +310,7 @@ function initAppState() {
       equipped: starter.equipped,
       inventory: starter.inventory,
       hairTheme: "sakura",
-      presets: [null, null, null],
+      presets: normalizePresets(null),
       discoveredElements: [],
       discoveredItems: [],
       mirageThreads: 0,
@@ -302,6 +322,9 @@ function initAppState() {
         bossKills: 0,
         maxUpgrade: 0,
         endlessBestSec: 0,
+        endlessBestByStage: {},
+        justDodgeCount: 0,
+        enragedBossKills: 0,
         shopBuys: 0,
         battlesPlayed: 0,
         maxBattleLevel: 0,
@@ -497,6 +520,11 @@ function syncAchievementCareerFlags() {
   }
   if (!appState.career.fullLayeredAchieved && layeredCount >= 5) {
     appState.career.fullLayeredAchieved = true;
+    changed = true;
+  }
+  const computedUnlocked = getHighestUnlockedStageIndex(appState);
+  if (appState.unlockedStageIndex !== computedUnlocked) {
+    appState.unlockedStageIndex = computedUnlocked;
     changed = true;
   }
   return changed;
@@ -831,6 +859,70 @@ const ui = new GameUI({
         : `🎲 髪色を ${theme.name} に変更しました！（重ね着解放すると衣装も自動選択されます）`
     );
   },
+  onRandomSeriesCoord: () => {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    if (DEBUG_MODE_ENABLED && debugActive && debugState) {
+      const candidates =
+        EQUIPMENT_SERIES.length > 1
+          ? EQUIPMENT_SERIES.filter((s) => s.id !== lastRandomSeriesId)
+          : EQUIPMENT_SERIES;
+      const series = pick(candidates);
+      lastRandomSeriesId = series.id;
+      const colorIdx = Math.floor(Math.random() * 8);
+      for (const slot of ["head", "body", "arms", "waist", "feet"]) {
+        const spriteId = series.parts[slot];
+        if (!spriteId) {
+          debugState.equipped[slot] = null;
+          continue;
+        }
+        const matches = debugState.inventory.filter((i) => i.slot === slot && i.spriteId === spriteId);
+        debugState.equipped[slot] = matches.length > 0 ? matches[colorIdx % matches.length].id : null;
+      }
+      sound.playEquip();
+      rebuildPlayerSprite();
+      renderActiveCamp();
+      ui.showGlobalToast(`👗 シリーズ試着: ${series.name}！`);
+      return;
+    }
+
+    const unlockedLayered = getUnlockedLayeredKeySet(appState);
+    const catalog = getItemCodexCatalog();
+    const seriesPools = [];
+    for (const series of EQUIPMENT_SERIES) {
+      const entries = [];
+      for (const slot of ["head", "body", "arms", "waist", "feet"]) {
+        const spriteId = series.parts[slot];
+        if (!spriteId) continue;
+        const found = (catalog[slot] || []).find((e) => e.spriteId === spriteId && unlockedLayered.has(e.key));
+        if (found) entries.push({ slot, entry: found });
+      }
+      if (entries.length > 0) seriesPools.push({ series, entries });
+    }
+    const multiPools = seriesPools.filter((p) => p.entries.length >= 2);
+    const pool = multiPools.length > 0 ? multiPools : seriesPools;
+    if (pool.length === 0) {
+      ui.showGlobalToast("🧵 解放済みの重ね着シリーズがまだありません（図鑑から解放してください）", "info");
+      return;
+    }
+    const selectable = pool.length > 1 ? pool.filter((p) => p.series.id !== lastRandomSeriesId) : pool;
+    const chosen = pick(selectable);
+    lastRandomSeriesId = chosen.series.id;
+
+    if (!appState.layered) appState.layered = normalizeLayeredMap(null);
+    for (const slot of ["head", "body", "arms", "waist", "feet"]) {
+      appState.layered[slot] = null;
+    }
+    for (const { slot, entry } of chosen.entries) {
+      const palCount = entry.palettes?.length || 1;
+      appState.layered[slot] = { key: entry.key, paletteIndex: Math.floor(Math.random() * palCount) };
+    }
+    appState.career.usedLayered = true;
+    sound.playEquip();
+    rebuildPlayerSprite();
+    persist();
+    renderActiveCamp();
+    ui.showGlobalToast(`👗 シリーズおまかせ: ${chosen.series.name}（${chosen.entries.length}部位）を適用しました！`);
+  },
   onMarkItemSeen: (itemId) => {
     const st = getActiveState();
     const item = st.inventory.find((i) => i.id === itemId);
@@ -839,17 +931,27 @@ const ui = new GameUI({
     }
   },
   onSelectStage: (stageIndex) => {
-    if (DEBUG_MODE_ENABLED && debugActive) return;
-    const clamped = Math.max(0, Math.min(appState.unlockedStageIndex || 0, Number(stageIndex) || 0));
-    appState.lastStageIndex = clamped;
+    if (DEBUG_MODE_ENABLED && debugActive) {
+      renderActiveCamp();
+      return;
+    }
+    const idx = Math.max(0, Math.min(STAGES.length - 1, Number(stageIndex) || 0));
+    if (!isStageUnlocked(idx, appState)) return;
+    appState.lastStageIndex = idx;
+    const resolved = resolveStageDifficulty(idx, appState, false);
+    appState.difficulty = resolved;
+    appState.hardMode = resolved === "hard";
     persist();
+    renderActiveCamp();
   },
-  onToggleHardMode: () => {
-    const hardAllowed = (DEBUG_MODE_ENABLED && debugActive) || (appState.clearedStages?.length || 0) >= 1;
-    if (!hardAllowed) return;
+  onToggleHardMode: (stageIndex) => {
+    const isDbg = DEBUG_MODE_ENABLED && debugActive;
     const st = getActiveState();
-    const cur = normalizeDifficulty(st.difficulty ?? st.hardMode);
-    const next = cur === "normal" ? "hard" : cur === "hard" ? "endless" : "normal";
+    const idx = typeof stageIndex === "number" ? stageIndex : (st.lastStageIndex || 0);
+    const allowed = getAllowedDifficultiesForStage(idx, st, isDbg);
+    if (allowed.length <= 1) return;
+    const cur = resolveStageDifficulty(idx, st, isDbg);
+    const next = allowed[(allowed.indexOf(cur) + 1) % allowed.length];
     st.difficulty = next;
     st.hardMode = next === "hard";
     sound.playEquip();
@@ -872,25 +974,34 @@ const ui = new GameUI({
   },
   onSavePreset: (idx) => {
     if (DEBUG_MODE_ENABLED && debugActive) return;
-    appState.presets[idx] = {
+    if (typeof idx !== "number" || idx < 0 || idx >= PRESET_SLOT_COUNT) return;
+    appState.presets = normalizePresets(appState.presets);
+    const prevName = appState.presets[idx]?.name;
+    const nextPreset = {
       equipped: { ...appState.equipped },
       layered: normalizeLayeredMap(appState.layered),
       hairTheme: appState.hairTheme || "sakura",
     };
+    if (prevName) nextPreset.name = prevName;
+    appState.presets[idx] = nextPreset;
     sound.playUpgrade();
     persist();
     renderActiveCamp();
+    ui.showGlobalToast(`💾 ${prevName ? `「${prevName}」` : `コーデ${idx + 1}`} に保存しました！`);
   },
-  onLoadPreset: (idx) => {
+  onLoadPreset: (idx, opts = {}) => {
     if (DEBUG_MODE_ENABLED && debugActive) return;
     const preset = appState.presets?.[idx];
     if (!preset) return;
-    const invIds = new Set(appState.inventory.map((i) => i.id));
-    for (const [slot, id] of Object.entries(preset.equipped || {})) {
-      if (id === null && slot !== "weapon") {
-        appState.equipped[slot] = null;
-      } else if (invIds.has(id)) {
-        appState.equipped[slot] = id;
+    const visualOnly = Boolean(opts?.visualOnly);
+    if (!visualOnly) {
+      const invIds = new Set(appState.inventory.map((i) => i.id));
+      for (const [slot, id] of Object.entries(preset.equipped || {})) {
+        if (id === null && slot !== "weapon") {
+          appState.equipped[slot] = null;
+        } else if (invIds.has(id)) {
+          appState.equipped[slot] = id;
+        }
       }
     }
     if (preset.layered) {
@@ -901,6 +1012,45 @@ const ui = new GameUI({
     rebuildPlayerSprite();
     persist();
     renderActiveCamp();
+    const label = preset.name ? `「${preset.name}」` : `コーデ${idx + 1}`;
+    ui.showGlobalToast(
+      visualOnly
+        ? `✨ ${label} の見た目（重ね着・髪色）だけ適用しました！`
+        : `👗 ${label} に着替えました！`
+    );
+  },
+  onRenamePreset: (idx) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const preset = appState.presets?.[idx];
+    if (!preset) return;
+    ui.openPresetRenameModal({
+      idx,
+      currentName: preset.name || "",
+      onConfirm: (input) => {
+        const trimmed = String(input || "").trim().slice(0, 16);
+        if (trimmed) {
+          preset.name = trimmed;
+          ui.showGlobalToast(`✏️ コーデ${idx + 1} の名前を「${trimmed}」に変更しました`);
+        } else {
+          delete preset.name;
+          ui.showGlobalToast(`✏️ コーデ${idx + 1} の名前をデフォルトに戻しました`, "info");
+        }
+        sound.playEquip();
+        persist();
+        renderActiveCamp();
+      },
+    });
+  },
+  onDeletePreset: (idx) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const preset = appState.presets?.[idx];
+    if (!preset) return;
+    const label = preset.name ? `「${preset.name}」` : `コーデ${idx + 1}`;
+    appState.presets[idx] = null;
+    sound.playEquip();
+    persist();
+    renderActiveCamp();
+    ui.showGlobalToast(`🗑 ${label} を削除しました`, "info");
   },
   onOpenCodex: (initialTab = null) => {
     if (initialTab) ui.setCodexTab(initialTab);
@@ -960,6 +1110,9 @@ const ui = new GameUI({
     if (appState.claimedAchievements.includes(achId)) return;
     appState.claimedAchievements.push(achId);
     appState.gold += ach.reward;
+    if (ach.threadReward) {
+      appState.mirageThreads = (appState.mirageThreads || 0) + ach.threadReward;
+    }
     sound.playChest();
     persist();
     renderActiveCamp();
@@ -1312,10 +1465,14 @@ function enterCamp() {
 
 function startBattle(stageIndex) {
   sound.init();
-  currentStageIndex = Math.max(0, Math.min(STAGES.length - 1, stageIndex));
+  const requested = Math.max(0, Math.min(STAGES.length - 1, stageIndex));
+  if (!(DEBUG_MODE_ENABLED && debugActive) && !isStageUnlocked(requested, appState)) {
+    ui.showGlobalToast("🔒 解放条件（前ステージクリア＆実績数）を満たしていません", "info");
+    return;
+  }
+  currentStageIndex = requested;
   const stNow = getActiveState();
-  const hardAllowed = (DEBUG_MODE_ENABLED && debugActive) || (appState.clearedStages?.length || 0) >= 1;
-  const difficulty = hardAllowed ? normalizeDifficulty(stNow.difficulty ?? stNow.hardMode) : "normal";
+  const difficulty = resolveStageDifficulty(currentStageIndex, stNow, DEBUG_MODE_ENABLED && debugActive);
   const stage = buildEffectiveStage(STAGES[currentStageIndex], difficulty);
   currentBattleStage = stage;
   sound.playBgm(getBattleBgmTrack(stage));
@@ -1348,6 +1505,10 @@ function startBattle(stageIndex) {
   battleElapsed = 0;
   victoryDelayTimer = -1;
   screenShake = 0;
+  hitStopTimer = 0;
+  slowMoTimer = 0;
+  bossFlashAlpha = 0;
+  lastSeenBossKills = 0;
   joystick.active = false;
 
   // 初期スポーン（開始直後から少し敵がいると楽しい）
@@ -1394,6 +1555,7 @@ function triggerLevelUp(excludeIds = new Set()) {
     pool,
     (choice) => {
       choice.apply(player.buffs, player);
+      player.upgradeCounts[choice.id] = (player.upgradeCounts[choice.id] || 0) + 1;
       player.recalcStats();
       sound.playEquip();
       mode = "BATTLE";
@@ -1448,6 +1610,8 @@ function triggerElementUp(prevIds = null) {
     },
     {
       rerollsLeft: elementRerolls,
+      elementSys,
+      stage: currentBattleStage,
       onReroll: () => {
         if (elementRerolls <= 0) return;
         elementRerolls -= 1;
@@ -1479,8 +1643,13 @@ function finishBattle(cleared) {
 
   // 戦利品を反映＆セーブ（デバッグ試着中は通常セーブデータを変更しない）
   let newlyUnlockedStage = null;
+  let difficultyUnlockHint = null;
+  let endlessNewRecordHint = null;
   let newlyUnlockedLayered = [];
   if (!(DEBUG_MODE_ENABLED && debugActive)) {
+    const prevHighestUnlocked = getHighestUnlockedStageIndex(appState);
+    const wasNormalCleared = appState.clearedStages.includes(stage.id);
+    const wasHardCleared = (appState.clearedHardStages || []).includes(stage.id);
     for (const it of enemyMgr.lootEarned) {
       if (it) it.isNew = true;
     }
@@ -1491,26 +1660,42 @@ function finishBattle(cleared) {
     newlyUnlockedLayered = registerEpicDiscoveredFromItems(appState, enemyMgr.lootEarned);
     appState.career.totalKills = (appState.career.totalKills || 0) + enemyMgr.kills;
     appState.career.bossKills = (appState.career.bossKills || 0) + (enemyMgr.bossKills || 0);
+    appState.career.justDodgeCount = (appState.career.justDodgeCount || 0) + (player?.justDodgeCount || 0);
+    appState.career.enragedBossKills = (appState.career.enragedBossKills || 0) + (enemyMgr?.enragedBossKills || 0);
     appState.career.battlesPlayed = (appState.career.battlesPlayed || 0) + 1;
     appState.career.maxBattleLevel = Math.max(appState.career.maxBattleLevel || 0, player?.level || 1);
     if (stage.isEndless) {
-      appState.career.endlessBestSec = Math.max(appState.career.endlessBestSec || 0, Math.floor(battleElapsed));
+      const sec = Math.floor(battleElapsed);
+      appState.career.endlessBestSec = Math.max(appState.career.endlessBestSec || 0, sec);
+      if (!appState.career.endlessBestByStage || typeof appState.career.endlessBestByStage !== "object") {
+        appState.career.endlessBestByStage = {};
+      }
+      const prevBest = Math.floor(appState.career.endlessBestByStage[stage.id] || 0);
+      if (sec > prevBest) {
+        appState.career.endlessBestByStage[stage.id] = sec;
+        const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+        const ss = String(sec % 60).padStart(2, "0");
+        endlessNewRecordHint = `🎉 NEW RECORD! ${stage.shortName} エンドレス自己ベスト更新（${mm}:${ss}）`;
+      }
     }
     if (cleared) {
-      if (!appState.clearedStages.includes(stage.id)) {
+      if (!wasNormalCleared) {
         appState.clearedStages.push(stage.id);
+        difficultyUnlockHint = `🔥 ${stage.shortName} の「ハード」難易度が解放されました！`;
       }
       if (stage.isHard) {
         if (!Array.isArray(appState.clearedHardStages)) appState.clearedHardStages = [];
-        if (!appState.clearedHardStages.includes(stage.id)) {
+        if (!wasHardCleared) {
           appState.clearedHardStages.push(stage.id);
+          difficultyUnlockHint = `∞ ${stage.shortName} の「エンドレス」難易度が解放されました！`;
         }
       }
-      if (currentStageIndex + 1 > appState.unlockedStageIndex && currentStageIndex + 1 < STAGES.length) {
-        appState.unlockedStageIndex = currentStageIndex + 1;
-        appState.lastStageIndex = currentStageIndex + 1;
-        newlyUnlockedStage = STAGES[currentStageIndex + 1];
-      }
+    }
+    const nextHighestUnlocked = getHighestUnlockedStageIndex(appState);
+    appState.unlockedStageIndex = nextHighestUnlocked;
+    if (nextHighestUnlocked > prevHighestUnlocked) {
+      appState.lastStageIndex = nextHighestUnlocked;
+      newlyUnlockedStage = STAGES[nextHighestUnlocked];
     }
     persist();
   }
@@ -1522,8 +1707,17 @@ function finishBattle(cleared) {
     sound.playDefeat();
   }
 
-  const nextStageIndex =
-    cleared && currentStageIndex + 1 < STAGES.length ? currentStageIndex + 1 : null;
+  const nextStageIdx = cleared && currentStageIndex + 1 < STAGES.length ? currentStageIndex + 1 : null;
+  const canGoNext = nextStageIdx !== null && isStageUnlocked(nextStageIdx, appState, DEBUG_MODE_ENABLED && debugActive);
+  const nextStageIndex = canGoNext ? nextStageIdx : null;
+  let nextStageLockHint = null;
+  if (cleared && nextStageIdx !== null && !canGoNext) {
+    const reqAch = STAGES[nextStageIdx].requiredAchievements || 0;
+    const curAch = getUnlockedAchievementCount(appState);
+    if (curAch < reqAch) {
+      nextStageLockHint = `🔒 ${STAGES[nextStageIdx].shortName}は実績あと${Math.max(0, reqAch - curAch)}個で解放（${curAch}/${reqAch}）`;
+    }
+  }
 
   const battleReport = enemyMgr.getBattleReport(
     battleElapsed,
@@ -1541,6 +1735,9 @@ function finishBattle(cleared) {
     state: appState,
     canManageLoot: !(DEBUG_MODE_ENABLED && debugActive),
     nextStageIndex,
+    nextStageLockHint,
+    difficultyUnlockHint,
+    endlessNewRecordHint,
     newlyUnlockedStage,
     battleReport,
     isHard: Boolean(stage.isHard),
@@ -1553,6 +1750,11 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Escape" && ui.isConfirmModalOpen()) {
     e.preventDefault();
     ui.closeConfirmModal();
+    return;
+  }
+  if (e.code === "Escape" && ui.isPresetRenameModalOpen()) {
+    e.preventDefault();
+    ui.closePresetRenameModal();
     return;
   }
   if (mode === "LEVELUP" || mode === "ELEMENT_UP") {
@@ -1591,6 +1793,11 @@ window.addEventListener("keydown", (e) => {
     if (ui.isShopModalOpen()) {
       e.preventDefault();
       ui.closeShopModal();
+      return;
+    }
+    if (ui.isPhotoModalOpen()) {
+      e.preventDefault();
+      ui.closePhotoModal();
       return;
     }
     if (ui.isCodexModalOpen()) {
@@ -1867,54 +2074,79 @@ function loop(now) {
 
   if (mode === "CAMP") {
     const visualWeapon = getVisualItemsMap().weapon;
-    ui.renderPreview(spriteCache, animClock, visualWeapon || "sword");
+    const wArg = visualWeapon || "sword";
+    ui.renderPreview(spriteCache, animClock, wArg);
+    if (ui.isPhotoModalOpen()) {
+      ui.renderPhotoPreview(spriteCache, animClock, wArg);
+    }
   } else if (mode === "BATTLE" && player && enemyMgr) {
     const stage = currentBattleStage || STAGES[currentStageIndex];
-    battleElapsed += dt;
     if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 16);
+    if (bossFlashAlpha > 0) bossFlashAlpha = Math.max(0, bossFlashAlpha - dt * 1.9);
 
-    const moveVec = getMoveVector();
-    player.update(
-      dt,
-      moveVec,
-      enemyMgr.enemies,
-      (enemy, dmg, isCrit, kbX, kbY) => {
-        enemyMgr.damageEnemy(enemy, dmg, isCrit, kbX, kbY);
-        if (elementSys) {
-          elementSys.onWeaponHitEnemy(enemy, player, enemyMgr.enemies, enemyMgr);
-        }
-      },
-      (amt) => {
-        screenShake = Math.max(screenShake, amt);
-      },
-      enemyMgr
-    );
-
-    if (elementSys) {
-      elementSys.update(dt, enemyMgr.enemies, enemyMgr, player);
+    let simDt = dt;
+    if (hitStopTimer > 0) {
+      hitStopTimer = Math.max(0, hitStopTimer - dt);
+      simDt = 0;
+    } else if (slowMoTimer > 0) {
+      slowMoTimer = Math.max(0, slowMoTimer - dt);
+      simDt = dt * 0.25;
     }
 
-    enemyMgr.update(dt, battleElapsed, player, {
-      onToast: (msg) => ui.showToast(msg),
-      onLevelUp: () => {
-        pendingLevelUps += 1;
-      },
-      onElementOrb: (pts) => {
-        const mult = player?.stats?.elemOrbMult || 1;
-        const gained = Math.round(pts * mult * 10) / 10;
-        if (elementSys && elementSys.addPoints(gained)) {
-          pendingElementUps += 1;
-        }
-      },
-      onChestOpened: (item, opts = {}) => {
-        const rar = RARITIES[item.rarity];
-        if (opts.isBossReward) {
-          ui.showToast(`👑 ボス報酬！ [${rar.label}] ${item.name} を獲得！`);
-        } else {
-          ui.showToast(`🎁 宝箱！ [${rar.label}] ${item.name} を獲得！`);
-        }
-      },
-    });
+    if (simDt > 0) {
+      battleElapsed += simDt;
+
+      const moveVec = getMoveVector();
+      player.update(
+        simDt,
+        moveVec,
+        enemyMgr.enemies,
+        (enemy, dmg, isCrit, kbX, kbY) => {
+          enemyMgr.damageEnemy(enemy, dmg, isCrit, kbX, kbY);
+          if (elementSys) {
+            elementSys.onWeaponHitEnemy(enemy, player, enemyMgr.enemies, enemyMgr);
+          }
+        },
+        (amt) => {
+          screenShake = Math.max(screenShake, amt);
+        },
+        enemyMgr
+      );
+
+      if (elementSys) {
+        elementSys.update(simDt, enemyMgr.enemies, enemyMgr, player);
+      }
+
+      enemyMgr.update(simDt, battleElapsed, player, {
+        onToast: (msg) => ui.showToast(msg),
+        onLevelUp: () => {
+          pendingLevelUps += 1;
+        },
+        onElementOrb: (pts) => {
+          const mult = player?.stats?.elemOrbMult || 1;
+          const gained = Math.round(pts * mult * 10) / 10;
+          if (elementSys && elementSys.addPoints(gained)) {
+            pendingElementUps += 1;
+          }
+        },
+        onChestOpened: (item, opts = {}) => {
+          const rar = RARITIES[item.rarity];
+          if (opts.isBossReward) {
+            ui.showToast(`👑 ボス報酬！ [${rar.label}] ${item.name} を獲得！`);
+          } else {
+            ui.showToast(`🎁 宝箱！ [${rar.label}] ${item.name} を獲得！`);
+          }
+        },
+      });
+
+      if (enemyMgr.bossKills > lastSeenBossKills) {
+        lastSeenBossKills = enemyMgr.bossKills;
+        hitStopTimer = 0.12;
+        slowMoTimer = 0.75;
+        bossFlashAlpha = 0.75;
+        screenShake = Math.max(screenShake, 10);
+      }
+    }
 
     processPendingModals();
 
@@ -1923,7 +2155,7 @@ function loop(now) {
       finishBattle(false);
     } else if (enemyMgr.bossDefeated) {
       if (victoryDelayTimer < 0) {
-        victoryDelayTimer = 1.1;
+        victoryDelayTimer = 1.3;
         ui.showToast("✨ BOSS撃破！！");
       } else {
         victoryDelayTimer -= dt;
@@ -1965,6 +2197,13 @@ function renderBattleFrame(stage) {
   ctx.restore();
 
   enemyMgr.drawOffscreenIndicators(ctx, player, canvas.width, canvas.height, animClock);
+
+  if (bossFlashAlpha > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255, 248, 220, ${(bossFlashAlpha * 0.65).toFixed(3)})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
+  }
 
   drawVirtualJoystick();
 }
@@ -2137,6 +2376,11 @@ onSpritesAssetsReady(() => {
   spriteCache.rebuild(getVisualItemsMap(st), st.hairTheme || "sakura", true);
   if (mode === "CAMP" || mode === "TITLE") {
     renderActiveCamp();
+    if (ui.isPhotoModalOpen()) {
+      e.preventDefault();
+      ui.closePhotoModal();
+      return;
+    }
     if (ui.isCodexModalOpen()) {
       ui.renderCodex(appState, spriteCache);
     }

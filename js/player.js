@@ -1,8 +1,8 @@
 // プレイヤー移動・ステータス合算・5武器種の自動攻撃＆エフェクト
 
-import { WEAPON_TYPES, getEffectiveItemStats, getActiveSeriesBonuses, getWeaponUniqueEffect, getWeaponHoldProfile } from "./items.js?v=0.2.0";
-import { CHAR_W, CHAR_H, WALK_FRAME_COUNT, WALK_ANIM_FPS } from "./sprites.js?v=0.2.0";
-import { sound } from "./audio.js?v=0.2.0";
+import { WEAPON_TYPES, getEffectiveItemStats, getActiveSeriesBonuses, getWeaponUniqueEffect, getWeaponHoldProfile } from "./items.js?v=0.3.0";
+import { CHAR_W, CHAR_H, WALK_FRAME_COUNT, WALK_ANIM_FPS } from "./sprites.js?v=0.3.0";
+import { sound } from "./audio.js?v=0.3.0";
 
 // レベルアップ時の一時強化プール
 export const LEVELUP_UPGRADES = [
@@ -44,20 +44,20 @@ export const LEVELUP_UPGRADES = [
   {
     id: "heal_max",
     icon: "💖",
-    title: "HP全回復＆最大HP +25",
-    desc: "最大HPが増えて体力がしっかり回復する。",
+    title: "HP25%回復＆最大HP +25",
+    desc: "最大HPが+25増え、最大HPの25%ぶん体力を回復する。",
     apply: (b, player) => {
       b.maxHpFlat += 25;
       player.recalcStats();
-      player.hp = Math.min(player.stats.maxHp, player.hp + Math.round(player.stats.maxHp * 0.55));
+      player.hp = Math.min(player.stats.maxHp, player.hp + Math.round(player.stats.maxHp * 0.25));
     },
   },
   {
     id: "pickup_up",
     icon: "🧲",
-    title: "ジェム回収範囲 +45%",
+    title: "ジェム回収範囲 +15%",
     desc: "離れた経験値ジェムを一気に吸い寄せる。",
-    apply: (b) => { b.pickupMult += 0.45; },
+    apply: (b) => { b.pickupMult += 0.15; },
   },
   {
     id: "dash_cd",
@@ -99,13 +99,13 @@ export const LEVELUP_UPGRADES = [
 // 装備一式＋有効な実績パッシブから基本ステータス（拠点表示用にも使用）を計算
 export function calculateEquipmentStats(equippedItems, achievementPassives = []) {
   const stats = {
-    maxHp: 100,
-    atk: 8,
-    def: 2,
+    maxHp: 90,
+    atk: 7,
+    def: 1,
     moveSpeed: 135,
     attackSpeed: 0, // 追加倍率 (例: 0.15 = +15%)
-    critRate: 0.05,
-    dodge: 0.02,
+    critRate: 0.04,
+    dodge: 0.01,
     pickupRange: 64,
     reachPct: 0,
     expBonus: 0,
@@ -168,9 +168,10 @@ export function calculateEquipmentStats(equippedItems, achievementPassives = [])
   else if (weapon?.spriteId === "devil_scythe") weaponReachMult = 1.15;
   else if (weapon?.spriteId === "kunai") weaponReachMult = 2.4;
   stats.reach = Math.round(wType.reach * (1 + stats.reachPct) * weaponReachMult);
-  stats.attackInterval = Number((wType.attackInterval / (1 + stats.attackSpeed)).toFixed(2));
+  stats.attackInterval = Number(Math.max(0.65, (wType.attackInterval * 2.3) / (1 + stats.attackSpeed)).toFixed(2));
   stats.critRate = Math.min(0.85, stats.critRate);
   stats.dodge = Math.min(0.45, stats.dodge);
+  stats.pickupRange = Math.min(150, Math.round(stats.pickupRange));
 
   return stats;
 }
@@ -204,6 +205,7 @@ export class Player {
       bossDmgMult: 1,
       killLeechLv: 0,
     };
+    this.upgradeCounts = {};
     this.tempBuffs = { atk: 0, aspd: 0, speed: 0 };
 
     this.level = 1;
@@ -222,6 +224,9 @@ export class Player {
     this.dashTimer = 0;
     this.dashVx = 0;
     this.dashVy = 0;
+    this.justDodgeWindow = 0;
+    this.justDodgeUsed = false;
+    this.justDodgeCount = 0;
     this.dashTrail = [];
     this._trailCanvas = null;
     this._trailCtx = null;
@@ -257,9 +262,9 @@ export class Player {
       atk: Math.round(base.atk * this.buffs.atkMult * (elemBonus.atkMult || 1) * tempAtkMult),
       moveSpeed: Math.round(base.moveSpeed * this.buffs.moveSpeedMult * elemBonus.moveSpeedMult * tempSpdMult),
       critRate: Math.min(0.9, base.critRate + this.buffs.critRate),
-      pickupRange: Math.round(base.pickupRange * this.buffs.pickupMult),
+      pickupRange: Math.min(210, Math.round(base.pickupRange * this.buffs.pickupMult)),
       reach: Math.round(base.reach * this.buffs.reachMult),
-      attackInterval: Math.max(0.14, base.weaponType.attackInterval / (1 + totalAspd)),
+      attackInterval: Math.max(0.65, (base.weaponType.attackInterval * 2.3) / (1 + totalAspd)),
       elemOrbMult: this.buffs.elemOrbMult || 1,
       bossDmgMult: this.buffs.bossDmgMult || 1,
       counterNovaLv: this.buffs.counterNovaLv || 0,
@@ -298,7 +303,7 @@ export class Player {
       this.invulnTimer = 0.25;
       return { hit: false, dodged: true, dmg: 0 };
     }
-    const dmg = Math.max(1, Math.round(rawDmg - this.stats.def * 0.65));
+    const dmg = Math.max(1, Math.round(rawDmg - this.stats.def * 0.45));
     this.hp = Math.max(0, this.hp - dmg);
     this.invulnTimer = 0.55;
     this.hurtAnim = 1;
@@ -321,8 +326,26 @@ export class Player {
     this.dashTimer = 0.18;
     this.dashCooldown = this.dashCooldownMax;
     this.invulnTimer = Math.max(this.invulnTimer, 0.26);
+    this.justDodgeWindow = 0.24;
+    this.justDodgeUsed = false;
     this._pendingDashShock = true;
     sound.playSlash("dagger");
+    return true;
+  }
+
+  tryJustDodge(enemyMgr = null) {
+    if (this.justDodgeWindow <= 0 || this.justDodgeUsed) return false;
+    this.justDodgeUsed = true;
+    this.justDodgeWindow = 0;
+    this.justDodgeCount += 1;
+    this.dashCooldown = Math.max(0, Number((this.dashCooldown * 0.6).toFixed(2)));
+    this.applyTempBuff("atk", 4);
+    this.invulnTimer = Math.max(this.invulnTimer, 0.35);
+    const clearR = 115;
+    enemyMgr?.clearEnemyProjectilesInRadius?.(this.x, this.y, clearR);
+    this.effects.push({ type: "ring", x: this.x, y: this.y, radius: clearR, life: 0.3, maxLife: 0.3, color: "#72efdd" });
+    sound.playElement("thunder");
+    enemyMgr?.addFloatingText?.(this.x, this.y - 34, "⚡ JUST DODGE! ATK+35%", "#72efdd");
     return true;
   }
 
@@ -501,8 +524,8 @@ export class Player {
     // レベルアップ強化：撃破時HP微回復
     const leechLv = this.buffs.killLeechLv || 0;
     if (enemyMgr && leechLv > 0 && killDelta > 0 && this.hp < this.stats.maxHp) {
-      const chance = Math.min(0.65, 0.14 + (leechLv - 1) * 0.1);
-      const pct = 0.025 + (leechLv - 1) * 0.01;
+      const chance = Math.min(0.35, 0.07 + (leechLv - 1) * 0.05);
+      const pct = 0.015 + (leechLv - 1) * 0.005;
       let healedTotal = 0;
       for (let k = 0; k < killDelta; k++) {
         if (Math.random() < chance) {
@@ -581,6 +604,7 @@ export class Player {
   update(dt, moveVec, enemies, onHitEnemy, onScreenShake, enemyMgr = null) {
     this.animTime += dt;
     if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    if (this.justDodgeWindow > 0) this.justDodgeWindow = Math.max(0, this.justDodgeWindow - dt);
     if (this.hurtAnim > 0) this.hurtAnim = Math.max(0, this.hurtAnim - dt * 2.8);
     if (this.dashCooldown > 0) {
       this.dashCooldown = Math.max(0, this.dashCooldown - dt);
@@ -1034,7 +1058,8 @@ export class Player {
     let hitAny = false;
     let totalScytheDmg = 0;
     const hitCount = isAngelRapier ? 3 : 1;
-    const dmgScale = isAngelRapier ? 0.45 : 1.0;
+    const scytheBonusMult = isDevilScythe && this.hp < this.stats.maxHp ? 1.3 : 1.0;
+    const dmgScale = (isAngelRapier ? 0.45 : 1.0) * scytheBonusMult;
     const critMult = isSakuraKatana ? 2.2 : 1.8;
 
     for (const e of enemies) {
@@ -1112,8 +1137,8 @@ export class Player {
       }
     }
 
-    // デビルサイズ：合計与ダメージの6%分HP吸収（1攻撃で最大HPの5%上限）
-    if (isDevilScythe && totalScytheDmg > 0) {
+    // デビルサイズ：合計与ダメージの6%分HP吸収（1攻撃で最大HPの5%上限・HP満タン未満時のみ）
+    if (isDevilScythe && totalScytheDmg > 0 && this.hp < this.stats.maxHp) {
       const cap = Math.max(1, Math.ceil(this.stats.maxHp * 0.05));
       const drain = Math.min(cap, Math.max(1, Math.round(totalScytheDmg * 0.06)));
       this.hp = Math.min(this.stats.maxHp, this.hp + drain);

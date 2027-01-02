@@ -1,6 +1,6 @@
 // ステージ内限定の属性付与・同属性強化・合成属性システム
 
-import { sound } from "./audio.js?v=0.2.0";
+import { sound } from "./audio.js?v=0.3.0";
 
 // ==================== 基本4属性 ====================
 export const BASE_ELEMENTS = {
@@ -106,7 +106,7 @@ export const FUSION_ELEMENTS = {
     recipe: ["water", "thunder"],
     recipeLabel: "💧水 × ⚡雷",
     desc: (lv) =>
-      `近くの敵${2 + lv}体へ同時に大雷撃ストームを投下（確定クリティカル級ダメージ）！`,
+      `近くの敵${1 + lv}体へ雷撃ストームを投下しスロー付与。`,
   },
   galebolt: {
     id: "galebolt",
@@ -236,7 +236,7 @@ export class ElementSystem {
   }
 
   hasAllBaseElements() {
-    return Object.keys(BASE_ELEMENTS).every((id) => this.getLevel(id) >= 1);
+    return Object.keys(BASE_ELEMENTS).every((id) => this.getLevel(id) >= 2);
   }
 
   hasAnyUltimate() {
@@ -321,19 +321,25 @@ export class ElementSystem {
 
     // 合成レシピヒント（基本属性を取得した際に新しく解放される合成・究極覚醒を案内）
     const hints = [];
-    if (!def.isFusion && !def.isUltimate && curLv === 0) {
-      const unlockedByThis = Object.values(FUSION_ELEMENTS).filter(
-        (f) =>
-          f.recipe.includes(def.id) &&
-          this.getLevel(f.id) === 0 &&
-          f.recipe.every((req) => req === def.id || this.getLevel(req) >= 1)
-      );
-      if (unlockedByThis.length > 0) {
-        hints.push(`✨ 合成解放: ${unlockedByThis.map((f) => `${f.icon}${f.name}`).join(" / ")}`);
+    if (!def.isFusion && !def.isUltimate && !this.hasAnyUltimate()) {
+      if (curLv === 0) {
+        const unlockedByThis = Object.values(FUSION_ELEMENTS).filter(
+          (f) =>
+            f.recipe.includes(def.id) &&
+            this.getLevel(f.id) === 0 &&
+            f.recipe.every((req) => req === def.id || this.getLevel(req) >= 1)
+        );
+        if (unlockedByThis.length > 0) {
+          hints.push(`✨ 合成解放: ${unlockedByThis.map((f) => `${f.icon}${f.name}`).join(" / ")}`);
+        }
       }
-      const ownedBaseCount = Object.keys(BASE_ELEMENTS).filter((id) => this.getLevel(id) >= 1).length;
-      if (ownedBaseCount === Object.keys(BASE_ELEMENTS).length - 1 && !this.hasAnyUltimate()) {
-        hints.push("👑 取得で【全属性統合・究極覚醒】解放！");
+      if (nextLv === 2) {
+        const otherReady = Object.keys(BASE_ELEMENTS).every(
+          (id) => id === def.id || this.getLevel(id) >= 2
+        );
+        if (otherReady) {
+          hints.push("👑 取得で【全属性統合・究極覚醒】解放！");
+        }
       }
     }
 
@@ -530,8 +536,8 @@ export class ElementSystem {
       }
 
       if (this.internalCooldowns.waterHeal <= 0 && player.hp < player.stats.maxHp) {
-        this.internalCooldowns.waterHeal = 1.6;
-        const heal = 1 + waterLv;
+        this.internalCooldowns.waterHeal = 4.0;
+        const heal = Math.max(1, Math.ceil(waterLv * 0.6));
         player.hp = Math.min(player.stats.maxHp, player.hp + heal);
       }
     }
@@ -668,22 +674,22 @@ export class ElementSystem {
       }
     }
 
-    // ⛈️ 嵐雷（水×雷）：周囲複数体へ同時大雷撃ストーム
+    // ⛈️ 嵐雷（水×雷）：周囲複数体へ同時雷撃ストーム
     const tempestLv = this.getLevel("tempest");
     if (tempestLv > 0 && this.internalCooldowns.tempestStrike <= 0) {
-      this.internalCooldowns.tempestStrike = 0.65;
+      this.internalCooldowns.tempestStrike = 1.45;
       sound.playElement("thunder");
-      const maxTargets = 2 + tempestLv;
-      const dmg = Math.round(atk * (0.8 + tempestLv * 0.28));
+      const maxTargets = 1 + tempestLv;
+      const dmg = Math.round(atk * (0.48 + tempestLv * 0.16));
       const nearby = enemies
-        .filter((e) => !e.dead && Math.hypot(e.x - player.x, e.y - player.y) < 260)
+        .filter((e) => !e.dead && Math.hypot(e.x - player.x, e.y - player.y) < 210)
         .sort(() => Math.random() - 0.5)
         .slice(0, maxTargets);
 
       for (const e of nearby) {
-        e.slowTimer = Math.max(e.slowTimer || 0, 2.2);
-        e.slowPower = Math.max(e.slowPower || 0, 0.35);
-        enemyMgr.damageEnemy(e, dmg, true, 0, 0, null, "tempest");
+        e.slowTimer = Math.max(e.slowTimer || 0, 1.4);
+        e.slowPower = Math.max(e.slowPower || 0, 0.25);
+        enemyMgr.damageEnemy(e, dmg, false, 0, 0, "#93c5fd", "tempest");
         this.vfx.push({
           type: "sky_bolt",
           x: e.x,

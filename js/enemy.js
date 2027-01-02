@@ -1,8 +1,9 @@
 // 敵AI・ウェーブ湧き・エリート・ボス挙動（敵弾幕含む）・ドロップ（ジェム／宝箱／回復／マグネット）
 
-import { getEnemySprite, getChestSprite, getPickupSprite, getPropSprite, isEnemyPngReady } from "./sprites.js?v=0.2.0";
-import { rollLootItem } from "./items.js?v=0.2.0";
-import { sound, getBattleBgmTrack } from "./audio.js?v=0.2.0";
+import { getEnemySprite, getChestSprite, getPickupSprite, getPropSprite, isEnemyPngReady } from "./sprites.js?v=0.3.0";
+import { rollLootItem } from "./items.js?v=0.3.0";
+import { sound, getBattleBgmTrack } from "./audio.js?v=0.3.0";
+import { ALL_ELEMENTS } from "./elements.js?v=0.3.0";
 
 const ENEMY_BASE = {
   slime: { hp: 28, atk: 8, speed: 58, exp: 7, gold: 4, radius: 14, scale: 3, kbResist: 1.0 },
@@ -38,7 +39,7 @@ const ENEMY_BASE = {
 export class EnemyManager {
   constructor(stage, opts = {}) {
     this.stage = stage;
-    this.goldMult = (1 + (Number(opts.goldBonus) || 0)) * (stage.hardGoldMult || 1);
+    this.goldMult = 0.25 * (1 + (Number(opts.goldBonus) || 0)) * (stage.hardGoldMult || 1);
     this.bossDmgMult = 1;
     this.enemies = [];
     this.enemyProjectiles = [];
@@ -68,6 +69,9 @@ export class EnemyManager {
     this.bossDefeated = false;
     this.bossRef = null;
     this.bossKills = 0;
+    this.enragedBossKills = 0;
+    this.nextGoldenSlimeTime = 50 + Math.random() * 20;
+    this.goldenSlimeSpawns = 0;
 
     this.kills = 0;
     this.goldEarned = 0;
@@ -96,8 +100,8 @@ export class EnemyManager {
     const dist = isBoss ? 320 : 360 + Math.random() * 140;
 
     const power = this.stage.stagePower * timeFactor;
-    let hp = Math.round(base.hp * power * (this.stage.hardHpMult || 1));
-    let atk = Math.round(base.atk * Math.sqrt(power) * (this.stage.hardAtkMult || 1));
+    let hp = Math.round(base.hp * power * (this.stage.hardHpMult || 1) * 1.35);
+    let atk = Math.round(base.atk * Math.sqrt(power) * (this.stage.hardAtkMult || 1) * 2.1);
     let speed = base.speed * (this.stage.hardSpeedMult || 1);
     let radius = base.radius;
     let scale = base.scale;
@@ -113,7 +117,7 @@ export class EnemyManager {
       radius = Math.round(radius * 1.4);
       scale = Math.min(5, scale + 1);
       exp *= 5;
-      gold *= 6;
+      gold *= 4;
       kbResist *= 0.4;
     }
 
@@ -122,9 +126,9 @@ export class EnemyManager {
     if (isBoss) {
       const b = customPos?.bossDef || this.stage.boss;
       const bossMult = customPos?.bossMult || 1;
-      hp = Math.round(b.hp * bossMult);
-      atk = Math.round(b.atk * Math.sqrt(bossMult));
-      speed = b.speed;
+      hp = Math.round(b.hp * bossMult * 4.2);
+      atk = Math.round(b.atk * Math.sqrt(bossMult) * 2.5);
+      speed = Math.round(b.speed * 1.1);
       gold = Math.round(b.goldReward * bossMult);
       name = b.name;
       bossWaveLabel = customPos?.bossWaveLabel || null;
@@ -176,6 +180,7 @@ export class EnemyManager {
       bossSkillTimer: 2.6,
       bossPhaseToggle: false,
       bossTelegraph: null,
+      bossEnraged: false,
       dashVx: 0,
       dashVy: 0,
     };
@@ -221,14 +226,96 @@ export class EnemyManager {
     return cleared;
   }
 
+  isWeaknessSource(sourceId) {
+    const weakList = this.stage?.weakElements;
+    if (!Array.isArray(weakList) || weakList.length === 0) return false;
+    if (!sourceId || sourceId === "weapon" || sourceId === "set_bonus" || sourceId === "counter_nova") {
+      return false;
+    }
+    const def = ALL_ELEMENTS[sourceId];
+    if (!def) return false;
+    if (def.isUltimate) return true;
+    if (weakList.includes(sourceId)) return true;
+    if (Array.isArray(def.recipe) && def.recipe.some((r) => weakList.includes(r))) return true;
+    return false;
+  }
+
+  spawnGoldenSlime(player) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 250 + Math.random() * 50;
+    const hp = Math.round(75 * this.stage.stagePower * (this.stage.hardHpMult || 1));
+    const speed = Math.round(112 * (this.stage.hardSpeedMult || 1));
+    const gold = Math.round(160 * this.stage.stagePower);
+    const enemy = {
+      kind: "slime",
+      variant: "pink",
+      name: "✨ ゴールデンスライム",
+      isGoldenRare: true,
+      isElite: false,
+      isBoss: false,
+      x: player.x + Math.cos(angle) * dist,
+      y: player.y + Math.sin(angle) * dist,
+      vx: 0,
+      vy: 0,
+      facing: 1,
+      hp,
+      maxHp: hp,
+      atk: 0,
+      speed,
+      radius: 17,
+      scale: 3.6,
+      exp: 35,
+      gold,
+      kbResist: 0.35,
+      hitFlash: 0,
+      animTime: Math.random() * 5,
+      dead: false,
+      fleeTimer: 16.0,
+      maxFleeTimer: 16.0,
+      burnTimer: 0,
+      burnDps: 0,
+      burnTick: 0.45,
+      slowTimer: 0,
+      slowPower: 0,
+      freezeTimer: 0,
+      stunTimer: 0,
+      vulnTimer: 0,
+      vulnMult: 1,
+      shootTimer: 99,
+      bossDashTimer: 99,
+      bossDashActive: 0,
+      bossSkillTimer: 99,
+      bossPhaseToggle: false,
+      bossTelegraph: null,
+      bossEnraged: false,
+      dashVx: 0,
+      dashVy: 0,
+    };
+    this.enemies.push(enemy);
+    return enemy;
+  }
+
   damageEnemy(enemy, dmg, isCrit, kbX, kbY, textColor = null, sourceId = "weapon") {
     if (enemy.dead) return;
     let finalDmg = enemy.vulnTimer > 0 ? Math.max(1, Math.round(dmg * (enemy.vulnMult || 1.2))) : dmg;
+    const isWeak = this.isWeaknessSource(sourceId);
+    if (isWeak) {
+      finalDmg = Math.max(1, Math.round(finalDmg * 1.3));
+    }
     if ((enemy.isBoss || enemy.isElite) && this.bossDmgMult > 1) {
       finalDmg = Math.max(1, Math.round(finalDmg * this.bossDmgMult));
     }
     enemy.hp -= finalDmg;
     enemy.hitFlash = 0.13;
+
+    if (enemy.isBoss && enemy.hp > 0 && !enemy.bossEnraged && enemy.hp <= enemy.maxHp * 0.5) {
+      enemy.bossEnraged = true;
+      enemy.speed = Math.round(enemy.speed * 1.2);
+      enemy.bossSkillTimer = Math.min(enemy.bossSkillTimer, 0.5);
+      this.pendingBossToast = `💢 ${enemy.name || "BOSS"} が怒り状態に突入！（攻撃強化）`;
+      this.addFloatingText(enemy.x, enemy.y - enemy.radius - 14, "💢 怒りフェーズ！", "#fb7185");
+      sound.playMagicBoom();
+    }
 
     const src = sourceId || "weapon";
     this.damageBySource[src] = (this.damageBySource[src] || 0) + finalDmg;
@@ -243,9 +330,9 @@ export class EnemyManager {
     this.damageTexts.push({
       x: enemy.x + (Math.random() - 0.5) * 16,
       y: enemy.y - enemy.radius,
-      text: isCrit ? `${finalDmg}!` : `${finalDmg}`,
-      color: textColor || (isCrit ? "#fde047" : "#ffffff"),
-      size: isCrit ? 17 : 13,
+      text: isWeak ? (isCrit ? `${finalDmg}★!` : `${finalDmg}★`) : isCrit ? `${finalDmg}!` : `${finalDmg}`,
+      color: textColor || (isWeak || isCrit ? (isWeak ? "#fef08a" : "#fde047") : "#ffffff"),
+      size: isWeak ? (isCrit ? 18 : 15) : isCrit ? 17 : 13,
       life: 0.65,
       maxLife: 0.65,
     });
@@ -255,7 +342,39 @@ export class EnemyManager {
     if (enemy.hp <= 0) {
       enemy.dead = true;
       this.kills += 1;
-      this.goldEarned += Math.max(1, Math.round(enemy.gold * this.goldMult));
+      if (enemy.isGoldenRare) {
+        const gain = Math.max(15, Math.round(enemy.gold * this.goldMult));
+        this.goldEarned += gain;
+        sound.playChest();
+        this.addFloatingText(enemy.x, enemy.y - 26, `✨ RARE撃破! +${gain}G`, "#fde047");
+        this.chests.push({
+          x: enemy.x,
+          y: enemy.y,
+          guaranteedRare: true,
+          bob: Math.random() * Math.PI * 2,
+        });
+        for (let i = 0; i < 2; i++) {
+          this.elementOrbs.push({
+            x: enemy.x + (Math.random() - 0.5) * 24,
+            y: enemy.y + (Math.random() - 0.5) * 24,
+            points: 3,
+            big: true,
+            bob: Math.random() * 6,
+            magnetized: false,
+          });
+        }
+        this.gems.push({
+          x: enemy.x,
+          y: enemy.y,
+          exp: enemy.exp,
+          tier: "red",
+          magnetized: false,
+        });
+        return;
+      }
+      if (enemy.isBoss || enemy.isElite || Math.random() < 0.4) {
+        this.goldEarned += Math.max(1, Math.round(enemy.gold * this.goldMult));
+      }
 
       // 経験値ジェム
       this.gems.push({
@@ -316,30 +435,33 @@ export class EnemyManager {
 
       // 回復ハート・マグネットドロップ
       if (enemy.isElite) {
-        this.pickups.push({ type: "heal", x: enemy.x - 18, y: enemy.y + 10, bob: 0 });
+        if (Math.random() < 0.45) {
+          this.pickups.push({ type: "heal", x: enemy.x - 18, y: enemy.y + 10, bob: 0 });
+        }
       } else if (!enemy.isBoss) {
         const roll = Math.random();
-        if (roll < 0.02) {
+        if (roll < 0.008) {
           this.pickups.push({ type: "heal", x: enemy.x, y: enemy.y, bob: Math.random() * 6 });
-        } else if (roll < 0.03) {
+        } else if (roll < 0.018) {
           this.pickups.push({ type: "magnet", x: enemy.x, y: enemy.y, bob: Math.random() * 6 });
         }
       }
 
       if (enemy.isBoss) {
         this.bossKills += 1;
+        if (enemy.bossEnraged) this.enragedBossKills += 1;
         this.enemyProjectiles = [];
         const isHighStage = (this.stage.stagePower || 1) >= 2.3;
-        let threadGain = 1;
+        let threadGain = 0;
         if (this.stage.isEndless) {
-          threadGain = 2;
-        } else if (enemy.isFinalBoss !== false) {
-          threadGain = (isHighStage ? 3 : 2) + (this.stage.isHard ? 1 : 0);
-        } else {
-          threadGain = this.stage.isHard ? 2 : 1;
+          threadGain = 3;
+        } else if (this.stage.isHard) {
+          threadGain = enemy.isFinalBoss !== false ? (isHighStage ? 4 : 3) : 2;
         }
-        this.threadsEarned += threadGain;
-        this.addFloatingText(enemy.x, enemy.y - 46, `🧵 +${threadGain} 幻影の糸`, "#e9d5ff");
+        if (threadGain > 0) {
+          this.threadsEarned += threadGain;
+          this.addFloatingText(enemy.x, enemy.y - 46, `🧵 +${threadGain} 幻影の糸`, "#e9d5ff");
+        }
 
         if (this.stage.isEndless) {
           // エンドレス：ボス撃破で回復ハートも追加ドロップして継続！
@@ -357,7 +479,10 @@ export class EnemyManager {
             if (nextDef) {
               this.nextScheduledBossTime = Math.max(nextDef.time, this.lastElapsedTime + 25);
             }
-            this.pendingBossToast = `✨ BOSS撃破（${this.bossWavesDefeated}/${total}）！ 🧵幻影の糸 +${threadGain}`;
+            this.pendingBossToast =
+              threadGain > 0
+                ? `✨ BOSS撃破（${this.bossWavesDefeated}/${total}）！ 🧵幻影の糸 +${threadGain}`
+                : `✨ BOSS撃破（${this.bossWavesDefeated}/${total}）！`;
           } else {
             this.bossDefeated = true;
           }
@@ -452,14 +577,14 @@ export class EnemyManager {
     }
 
     const roll = Math.random();
-    if (roll < 0.3) {
+    if (roll < 0.12) {
       this.pickups.push({ type: "heal", x: prop.x, y: prop.y, bob: 0 });
       this.addFloatingText(prop.x, prop.y - 16, "💖 回復ドロップ", "#ff8fb3");
-    } else if (roll < 0.55) {
+    } else if (roll < 0.4) {
       this.pickups.push({ type: "magnet", x: prop.x, y: prop.y, bob: 0 });
       this.addFloatingText(prop.x, prop.y - 16, "🧲 マグネット", "#72efdd");
     } else if (roll < 0.8) {
-      const bonusGold = Math.max(10, Math.round((14 + Math.random() * 14) * this.stage.stagePower * this.goldMult));
+      const bonusGold = Math.max(4, Math.round((10 + Math.random() * 10) * this.stage.stagePower * this.goldMult));
       this.goldEarned += bonusGold;
       sound.playGem();
       this.addFloatingText(prop.x, prop.y - 16, `🪙 +${bonusGold} G`, "#fde047");
@@ -624,6 +749,17 @@ export class EnemyManager {
       }
     }
 
+    // 1.5 レア敵イベント（ゴールデンスライム）
+    if (
+      (this.stage.isEndless || this.goldenSlimeSpawns < 3) &&
+      elapsedTime >= this.nextGoldenSlimeTime
+    ) {
+      this.spawnGoldenSlime(player);
+      this.goldenSlimeSpawns += 1;
+      this.nextGoldenSlimeTime = elapsedTime + 65 + Math.random() * 20;
+      if (onToast) onToast("✨ レア敵「ゴールデンスライム」が出現！逃げる前に倒せ！");
+    }
+
     // 2. ボス出現
     if (this.stage.isEndless) {
       if (elapsedTime >= this.nextEndlessBossTime && (!this.bossRef || this.bossRef.dead)) {
@@ -752,6 +888,18 @@ export class EnemyManager {
         const moveDt = dt * (e.slowTimer > 0 ? Math.max(0.35, 1 - (e.slowPower || 0.3)) : 1);
         if (e.isBoss) {
           this.updateBossAI(e, moveDt, dx, dy, dist, aimAngle, player);
+        } else if (e.isGoldenRare) {
+          e.fleeTimer -= dt;
+          if (e.fleeTimer <= 0) {
+            this.addFloatingText(e.x, e.y - 16, "💨 逃げられた！", "#fde047");
+            this.enemies.splice(i, 1);
+            continue;
+          }
+          const wobble = Math.sin(e.animTime * 3.8) * 0.55;
+          const fleeAng = dist > 400 ? aimAngle + Math.PI * 0.5 + wobble * 0.4 : aimAngle + Math.PI + wobble;
+          e.x += Math.cos(fleeAng) * e.speed * moveDt;
+          e.y += Math.sin(fleeAng) * e.speed * moveDt;
+          if (Math.abs(Math.cos(fleeAng)) > 0.1) e.facing = Math.cos(fleeAng) > 0 ? 1 : -1;
         } else if (e.kind === "skeleton") {
           // スケルトン：中距離を保ちながら骨弾を投げる
           const keepDist = 175;
@@ -863,7 +1011,10 @@ export class EnemyManager {
       e.vy *= Math.pow(0.04, dt);
 
       // プレイヤーとの接触判定
-      if (dist < e.radius + player.radius - 4) {
+      if (e.atk > 0 && player.justDodgeWindow > 0 && !player.justDodgeUsed && dist < e.radius + player.radius + 8) {
+        player.tryJustDodge(this);
+      }
+      if (e.atk > 0 && dist < e.radius + player.radius - 4) {
         const res = player.takeDamage(e.atk);
         if (res.dodged) {
           this.addFloatingText(player.x, player.y - 24, "MISS!", "#72efdd");
@@ -885,6 +1036,11 @@ export class EnemyManager {
       p.rot += dt * 9;
 
       const dist = Math.hypot(player.x - p.x, player.y - p.y);
+      if (player.justDodgeWindow > 0 && !player.justDodgeUsed && dist < player.radius + p.radius + 12) {
+        player.tryJustDodge(this);
+        i = Math.min(i, this.enemyProjectiles.length);
+        continue;
+      }
       if (dist < player.radius + p.radius - 2) {
         const res = player.takeDamage(p.dmg);
         if (res.dodged) {
@@ -1076,6 +1232,8 @@ export class EnemyManager {
   }
 
   updateBossAI(e, dt, dx, dy, dist, aimAngle, player) {
+    const enraged = Boolean(e.bossEnraged);
+    const actDt = enraged ? dt * 1.35 : dt;
     // 攻撃予兆（テレグラフ）カウント中の処理
     if (e.bossTelegraph) {
       const tg = e.bossTelegraph;
@@ -1089,10 +1247,26 @@ export class EnemyManager {
         e.bossDashActive = tg.dashDur || 0.55;
         e.dashVx = Math.cos(tg.angle) * e.speed * (tg.dashMult || 3.1);
         e.dashVy = Math.sin(tg.angle) * e.speed * (tg.dashMult || 3.1);
+        if (enraged && e.kind === "king_slime") {
+          sound.playEnemyShot();
+          for (let k = 0; k < 6; k++) {
+            this.fireEnemyProjectile({
+              x: e.x,
+              y: e.y,
+              angle: tg.angle + (Math.PI * 2 * k) / 6,
+              speed: 185,
+              dmg: Math.round(e.atk * 0.72),
+              radius: 7,
+              color: "#fb7185",
+              style: "orb",
+              life: 3.0,
+            });
+          }
+        }
       } else if (tg.action === "treant_ring") {
         sound.playEnemyShot();
-        const count = 8;
-        const offset = tg.phaseToggle ? Math.PI / 8 : 0;
+        const count = enraged ? 12 : 8;
+        const offset = tg.phaseToggle ? Math.PI / count : 0;
         for (let k = 0; k < count; k++) {
           this.fireEnemyProjectile({
             x: e.x,
@@ -1117,7 +1291,8 @@ export class EnemyManager {
         }
       } else if (tg.action === "dragon_breath") {
         sound.playEnemyShot();
-        for (const spread of [-0.26, 0, 0.26]) {
+        const spreads = enraged ? [-0.42, -0.21, 0, 0.21, 0.42] : [-0.26, 0, 0.26];
+        for (const spread of spreads) {
           this.fireEnemyProjectile({
             x: e.x,
             y: e.y,
@@ -1132,7 +1307,7 @@ export class EnemyManager {
         }
       } else if (tg.action === "dragon_ring") {
         sound.playEnemyShot();
-        const count = 10;
+        const count = enraged ? 14 : 10;
         for (let k = 0; k < count; k++) {
           this.fireEnemyProjectile({
             x: e.x,
@@ -1148,7 +1323,8 @@ export class EnemyManager {
         }
       } else if (tg.action === "kraken_spray") {
         sound.playEnemyShot();
-        for (const spread of [-0.3, 0, 0.3]) {
+        const spreads = enraged ? [-0.44, -0.22, 0, 0.22, 0.44] : [-0.3, 0, 0.3];
+        for (const spread of spreads) {
           this.fireEnemyProjectile({
             x: e.x,
             y: e.y,
@@ -1163,7 +1339,7 @@ export class EnemyManager {
         }
       } else if (tg.action === "kraken_ring") {
         sound.playEnemyShot();
-        const count = 8;
+        const count = enraged ? 12 : 8;
         for (let k = 0; k < count; k++) {
           this.fireEnemyProjectile({
             x: e.x,
@@ -1179,7 +1355,8 @@ export class EnemyManager {
         }
       } else if (tg.action === "phoenix_breath") {
         sound.playEnemyShot();
-        for (const spread of [-0.42, -0.21, 0, 0.21, 0.42]) {
+        const spreads = enraged ? [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54] : [-0.42, -0.21, 0, 0.21, 0.42];
+        for (const spread of spreads) {
           this.fireEnemyProjectile({
             x: e.x,
             y: e.y,
@@ -1194,7 +1371,7 @@ export class EnemyManager {
         }
       } else if (tg.action === "phoenix_ring") {
         sound.playEnemyShot();
-        const count = 12;
+        const count = enraged ? 16 : 12;
         for (let k = 0; k < count; k++) {
           this.fireEnemyProjectile({
             x: e.x,
@@ -1210,7 +1387,8 @@ export class EnemyManager {
         }
       } else if (tg.action === "mirror_breath") {
         sound.playEnemyShot();
-        for (const spread of [-0.4, -0.2, 0, 0.2, 0.4]) {
+        const spreads = enraged ? [-0.54, -0.36, -0.18, 0, 0.18, 0.36, 0.54] : [-0.4, -0.2, 0, 0.2, 0.4];
+        for (const spread of spreads) {
           this.fireEnemyProjectile({
             x: e.x,
             y: e.y,
@@ -1225,7 +1403,7 @@ export class EnemyManager {
         }
       } else if (tg.action === "mirror_ring") {
         sound.playEnemyShot();
-        const count = 12;
+        const count = enraged ? 16 : 12;
         for (let k = 0; k < count; k++) {
           this.fireEnemyProjectile({
             x: e.x,
@@ -1261,7 +1439,7 @@ export class EnemyManager {
       } else {
         e.x += (dx / dist) * e.speed * dt;
         e.y += (dy / dist) * e.speed * dt;
-        e.bossDashTimer -= dt;
+        e.bossDashTimer -= actDt;
         if (e.bossDashTimer <= 0 && dist < 360) {
           e.bossDashTimer = 4.0;
           e.bossTelegraph = {
@@ -1282,15 +1460,15 @@ export class EnemyManager {
       // トレント：じわじわ迫りつつ、8方向胞子弾＆ゴブリン召喚（予兆付き）
       e.x += (dx / dist) * e.speed * dt;
       e.y += (dy / dist) * e.speed * dt;
-      e.bossSkillTimer -= dt;
+      e.bossSkillTimer -= actDt;
       if (e.bossSkillTimer <= 0) {
         e.bossSkillTimer = 3.2;
         e.bossPhaseToggle = !e.bossPhaseToggle;
         e.bossTelegraph = {
           type: "ring",
           action: "treant_ring",
-          angle: e.bossPhaseToggle ? Math.PI / 8 : 0,
-          spokes: 8,
+          angle: e.bossPhaseToggle ? Math.PI / (enraged ? 12 : 8) : 0,
+          spokes: enraged ? 12 : 8,
           range: 120,
           timer: 0.42,
           maxTimer: 0.42,
@@ -1307,7 +1485,7 @@ export class EnemyManager {
       } else {
         e.x += (dx / dist) * e.speed * dt;
         e.y += (dy / dist) * e.speed * dt;
-        e.bossDashTimer -= dt;
+        e.bossDashTimer -= actDt;
         if (e.bossDashTimer <= 0 && dist < 380) {
           e.bossDashTimer = 5.2;
           e.bossTelegraph = {
@@ -1326,7 +1504,7 @@ export class EnemyManager {
         }
       }
 
-      e.bossSkillTimer -= dt;
+      e.bossSkillTimer -= actDt;
       if (e.bossSkillTimer <= 0 && e.bossDashActive <= 0) {
         e.bossSkillTimer = 2.4;
         e.bossPhaseToggle = !e.bossPhaseToggle;
@@ -1346,7 +1524,7 @@ export class EnemyManager {
             type: "ring",
             action: "dragon_ring",
             angle: aimAngle,
-            spokes: 10,
+            spokes: enraged ? 14 : 10,
             range: 135,
             timer: 0.4,
             maxTimer: 0.4,
@@ -1363,7 +1541,7 @@ export class EnemyManager {
       } else {
         e.x += (dx / dist) * e.speed * dt;
         e.y += (dy / dist) * e.speed * dt;
-        e.bossDashTimer -= dt;
+        e.bossDashTimer -= actDt;
         if (e.bossDashTimer <= 0 && dist < 380) {
           e.bossDashTimer = 4.8;
           e.bossTelegraph = {
@@ -1381,7 +1559,7 @@ export class EnemyManager {
           return;
         }
       }
-      e.bossSkillTimer -= dt;
+      e.bossSkillTimer -= actDt;
       if (e.bossSkillTimer <= 0 && e.bossDashActive <= 0) {
         e.bossSkillTimer = 2.5;
         e.bossPhaseToggle = !e.bossPhaseToggle;
@@ -1401,7 +1579,7 @@ export class EnemyManager {
             type: "ring",
             action: "kraken_ring",
             angle: aimAngle,
-            spokes: 8,
+            spokes: enraged ? 12 : 8,
             range: 130,
             timer: 0.4,
             maxTimer: 0.4,
@@ -1418,7 +1596,7 @@ export class EnemyManager {
       } else {
         e.x += (dx / dist) * e.speed * dt;
         e.y += (dy / dist) * e.speed * dt;
-        e.bossDashTimer -= dt;
+        e.bossDashTimer -= actDt;
         if (e.bossDashTimer <= 0 && dist < 410) {
           e.bossDashTimer = 4.6;
           e.bossTelegraph = {
@@ -1436,7 +1614,7 @@ export class EnemyManager {
           return;
         }
       }
-      e.bossSkillTimer -= dt;
+      e.bossSkillTimer -= actDt;
       if (e.bossSkillTimer <= 0 && e.bossDashActive <= 0) {
         e.bossSkillTimer = 2.3;
         e.bossPhaseToggle = !e.bossPhaseToggle;
@@ -1456,7 +1634,7 @@ export class EnemyManager {
             type: "ring",
             action: "phoenix_ring",
             angle: aimAngle,
-            spokes: 12,
+            spokes: enraged ? 16 : 12,
             range: 145,
             timer: 0.4,
             maxTimer: 0.4,
@@ -1473,7 +1651,7 @@ export class EnemyManager {
       } else {
         e.x += (dx / dist) * e.speed * dt;
         e.y += (dy / dist) * e.speed * dt;
-        e.bossDashTimer -= dt;
+        e.bossDashTimer -= actDt;
         if (e.bossDashTimer <= 0 && dist < 420) {
           e.bossDashTimer = 4.4;
           e.bossTelegraph = {
@@ -1491,7 +1669,7 @@ export class EnemyManager {
           return;
         }
       }
-      e.bossSkillTimer -= dt;
+      e.bossSkillTimer -= actDt;
       if (e.bossSkillTimer <= 0 && e.bossDashActive <= 0) {
         e.bossSkillTimer = 2.2;
         e.bossPhaseToggle = !e.bossPhaseToggle;
@@ -1511,7 +1689,7 @@ export class EnemyManager {
             type: "ring",
             action: "mirror_ring",
             angle: aimAngle,
-            spokes: 12,
+            spokes: enraged ? 16 : 12,
             range: 150,
             timer: 0.38,
             maxTimer: 0.38,
@@ -1910,6 +2088,101 @@ export class EnemyManager {
         ctx.arc(e.x, e.y, e.radius + 5, 0, Math.PI * 2);
         ctx.stroke();
       }
+      // ゴールデンスライム：黄金オーラ＆キラキラ星粒
+      if (e.isGoldenRare) {
+        const gPulse = e.radius + 7 + Math.sin(e.animTime * 9) * 3;
+        ctx.save();
+        const gg = ctx.createRadialGradient(e.x, e.y, e.radius * 0.3, e.x, e.y, gPulse + 8);
+        gg.addColorStop(0, "rgba(254, 240, 138, 0.5)");
+        gg.addColorStop(1, "rgba(251, 191, 36, 0)");
+        ctx.fillStyle = gg;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, gPulse + 8, 0, Math.PI * 2);
+        ctx.fill();
+        for (let s = 0; s < 4; s++) {
+          const ang = e.animTime * 4 + (Math.PI * 2 * s) / 4;
+          const sx = e.x + Math.cos(ang) * (e.radius + 6);
+          const sy = e.y + Math.sin(ang) * (e.radius + 4);
+          ctx.fillStyle = s % 2 === 0 ? "#fef08a" : "#ffffff";
+          ctx.fillRect(Math.round(sx - 1.5), Math.round(sy - 1.5), 3, 3);
+        }
+        ctx.restore();
+      }
+      // ボス怒りフェーズオーラ（背面：足元楕円波紋＋熱気グロウ＋立ち上る闘気フレア）
+      if (e.isBoss && e.bossEnraged) {
+        const t = e.animTime;
+        const footY = e.y + size * 0.34;
+        const rx = size * 0.46;
+        const ry = size * 0.19;
+        ctx.save();
+
+        // 1. 足元の放射グラデーションオーラ
+        ctx.save();
+        ctx.translate(e.x, footY);
+        ctx.scale(1, ry / rx);
+        const groundGrad = ctx.createRadialGradient(0, 0, rx * 0.1, 0, 0, rx * 1.15);
+        groundGrad.addColorStop(0, "rgba(253, 224, 71, 0.28)");
+        groundGrad.addColorStop(0.45, "rgba(249, 115, 22, 0.24)");
+        groundGrad.addColorStop(0.8, "rgba(225, 29, 72, 0.16)");
+        groundGrad.addColorStop(1, "rgba(225, 29, 72, 0)");
+        ctx.fillStyle = groundGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // 2. 2位相で外へ広がりながら薄れる足元の楕円波紋
+        for (const phaseOffset of [0, 0.5]) {
+          const p = (t * 1.1 + phaseOffset) % 1;
+          const alpha = (1 - p) * 0.6;
+          ctx.strokeStyle = `rgba(251, 113, 133, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = Math.max(1, 3 * (1 - p));
+          ctx.beginPath();
+          ctx.ellipse(e.x, footY, rx * (0.72 + p * 0.65), ry * (0.72 + p * 0.65), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        // 3. 背後の輪郭なし熱気グロウ
+        const glowR = size * (0.62 + Math.sin(t * 7) * 0.04);
+        const backGrad = ctx.createRadialGradient(e.x, e.y - size * 0.04, size * 0.1, e.x, e.y - size * 0.04, glowR);
+        backGrad.addColorStop(0, "rgba(251, 113, 133, 0.28)");
+        backGrad.addColorStop(0.55, "rgba(249, 115, 22, 0.12)");
+        backGrad.addColorStop(1, "rgba(225, 29, 72, 0)");
+        ctx.fillStyle = backGrad;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y - size * 0.04, glowR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 4. 立ち上る闘気フレア（8本・加算発光）
+        ctx.globalCompositeOperation = "lighter";
+        for (let k = 0; k < 8; k++) {
+          const seed = k * 1.37;
+          const p = (t * 1.45 + (k * 0.125)) % 1;
+          const spread = Math.sin(seed * 2.1 + t * 3.2) * (size * 0.34);
+          const fx = e.x + spread;
+          const fy = footY - p * size * 0.85;
+          const fw = (1 - p * 0.72) * (size * 0.11);
+          const fh = (1 - p * 0.45) * (size * 0.28);
+          const alpha = Math.sin(p * Math.PI) * 0.68;
+
+          ctx.fillStyle = `rgba(225, 29, 72, ${(alpha * 0.85).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(fx, fy - fh);
+          ctx.quadraticCurveTo(fx + fw, fy - fh * 0.2, fx, fy + fh * 0.25);
+          ctx.quadraticCurveTo(fx - fw, fy - fh * 0.2, fx, fy - fh);
+          ctx.fill();
+
+          ctx.fillStyle = k % 2 === 0
+            ? `rgba(253, 224, 71, ${(alpha * 0.65).toFixed(3)})`
+            : `rgba(251, 146, 60, ${(alpha * 0.75).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.moveTo(fx, fy - fh * 0.72);
+          ctx.quadraticCurveTo(fx + fw * 0.55, fy - fh * 0.16, fx, fy + fh * 0.14);
+          ctx.quadraticCurveTo(fx - fw * 0.55, fy - fh * 0.16, fx, fy - fh * 0.72);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
 
       if (sprite) {
         ctx.save();
@@ -1918,7 +2191,28 @@ export class EnemyManager {
         const flip = enemyUsePng ? e.facing : e.kind === "wolf" ? (e.facing > 0 ? -1 : 1) : e.facing;
         ctx.scale(flip, 1);
         ctx.imageSmoothingEnabled = enemyUsePng;
+        if (e.isGoldenRare) {
+          ctx.filter = "sepia(1) saturate(5) hue-rotate(8deg) brightness(1.25)";
+        }
         ctx.drawImage(sprite, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
+
+      // ボス怒りフェーズ前面スパーク（手前を舞い上がる火の粉5粒）
+      if (e.isBoss && e.bossEnraged) {
+        const t = e.animTime;
+        ctx.save();
+        for (let k = 0; k < 5; k++) {
+          const p = (t * 1.2 + k * 0.2) % 1;
+          const sx = e.x + Math.sin(t * 2.8 + k * 2.1) * (size * 0.36);
+          const sy = e.y + size * 0.26 - p * size * 0.82;
+          const alpha = Math.sin(p * Math.PI) * 0.9;
+          const ps = k % 2 === 0 ? 3 : 2;
+          ctx.fillStyle = k % 2 === 0
+            ? `rgba(253, 224, 71, ${alpha.toFixed(3)})`
+            : `rgba(251, 146, 60, ${alpha.toFixed(3)})`;
+          ctx.fillRect(Math.round(sx - ps / 2), Math.round(sy - ps / 2), ps, ps);
+        }
         ctx.restore();
       }
 
@@ -1960,7 +2254,16 @@ export class EnemyManager {
         ctx.fillRect(Math.round(e.x - e.radius * 0.6), Math.round(e.y + e.radius * 0.4), 4, 5);
       }
 
-      // ミニHPバー
+      // ミニHPバー（ゴールデンスライムは残り逃走時間の黄金バーも上段に表示）
+      if (e.isGoldenRare && e.maxFleeTimer > 0) {
+        const bw = 38;
+        const bx = Math.round(e.x - bw / 2);
+        const by = Math.round(e.y - size / 2 - 13);
+        ctx.fillStyle = "#181024";
+        ctx.fillRect(bx - 1, by - 1, bw + 2, 5);
+        ctx.fillStyle = "#fde047";
+        ctx.fillRect(bx, by, Math.max(0, Math.round(bw * (e.fleeTimer / e.maxFleeTimer))), 3);
+      }
       if (!e.isBoss && e.hp < e.maxHp) {
         const bw = e.isElite ? 44 : 26;
         const bx = Math.round(e.x - bw / 2);
@@ -2025,9 +2328,9 @@ export class EnemyManager {
     ctx.restore();
   }
 
-  // 画面外の宝箱方向インジケータ
+  // 画面外の宝箱・ゴールデンスライム方向インジケータ
   drawOffscreenIndicators(ctx, player, viewW, viewH, animClock = 0) {
-    if (!player || !viewW || !viewH || this.chests.length === 0) return;
+    if (!player || !viewW || !viewH) return;
 
     const cx = viewW / 2;
     const cy = viewH / 2;
@@ -2044,6 +2347,26 @@ export class EnemyManager {
         x: c.x,
         y: c.y,
         guaranteedRare: Boolean(c.guaranteedRare),
+        isGoldenRare: false,
+        dx,
+        dy,
+        dist: Math.hypot(dx, dy),
+      });
+    }
+    for (const e of this.enemies) {
+      if (!e.isGoldenRare || e.dead) continue;
+      const dx = e.x - player.x;
+      const dy = e.y - player.y;
+      const sx = cx + dx;
+      const sy = cy + dy;
+      if (sx >= 24 && sx <= viewW - 24 && sy >= 24 && sy <= viewH - 24) {
+        continue;
+      }
+      offscreen.push({
+        x: e.x,
+        y: e.y,
+        guaranteedRare: false,
+        isGoldenRare: true,
         dx,
         dy,
         dist: Math.hypot(dx, dy),
@@ -2051,7 +2374,12 @@ export class EnemyManager {
     }
     if (offscreen.length === 0) return;
 
-    offscreen.sort((a, b) => Number(b.guaranteedRare) - Number(a.guaranteedRare) || a.dist - b.dist);
+    offscreen.sort(
+      (a, b) =>
+        Number(b.isGoldenRare) - Number(a.isGoldenRare) ||
+        Number(b.guaranteedRare) - Number(a.guaranteedRare) ||
+        a.dist - b.dist
+    );
     const visible = offscreen.slice(0, 8);
 
     const marginX = Math.min(34, viewW * 0.12);
@@ -2116,7 +2444,11 @@ export class EnemyManager {
       ctx.stroke();
 
       // 中央アイコン
-      if (chestSprite) {
+      if (item.isGoldenRare) {
+        ctx.font = "900 16px system-ui, sans-serif";
+        ctx.fillStyle = "#fef08a";
+        ctx.fillText("✨", Math.round(ix), Math.round(iy + 1));
+      } else if (chestSprite) {
         if (usePngSprites) {
           ctx.imageSmoothingEnabled = true;
           ctx.drawImage(chestSprite, Math.round(ix - 11), Math.round(iy - 11), 22, 22);

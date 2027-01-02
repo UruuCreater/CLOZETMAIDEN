@@ -11,7 +11,7 @@
   <title>CLOZET MAIDEN - クロゼット・メイデン</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%232c213d'/><text x='8' y='12.5' text-anchor='middle' font-size='11'>✨</text></svg>" />
-  <link rel="stylesheet" href="css/style.css?v=0.2.0" />
+  <link rel="stylesheet" href="css/style.css?v=0.3.0" />
 </head>
 <body>
   <!-- 起動時スプラッシュ演出 -->
@@ -64,6 +64,7 @@
 
     <!-- バトル中HUD -->
     <div id="battle-hud" class="hidden">
+      <div id="low-hp-vignette" class="low-hp-vignette hidden" aria-hidden="true"></div>
       <div class="hud-top">
         <div class="hud-left-col">
           <div class="hud-left">
@@ -121,9 +122,10 @@
       <!-- 獲得通知トースト -->
       <div id="battle-toast-container" class="toast-container"></div>
 
-      <!-- 操作ヒント（PC向け、数秒でフェードまたは控えめ表示） -->
+      <!-- 操作ヒント（PC / モバイルで表示文言を自動切替） -->
       <div id="battle-controls-hint" class="controls-hint">
-        移動: WASD / 矢印キー / 画面ドラッグ ・ 回避: Space / Shift ・ 一時停止: ESC / P（攻撃は自動）
+        <span class="controls-hint-pc">移動: WASD / 矢印キー / 画面ドラッグ ・ 回避: Space / Shift ・ 一時停止: ESC / P（攻撃は自動）</span>
+        <span class="controls-hint-mobile">画面ドラッグで移動 ・ 右下ボタンで回避（攻撃は自動）</span>
       </div>
     </div>
 
@@ -136,7 +138,7 @@
         </div>
         <div class="header-actions">
           <div class="gold-display">🪙 <span id="camp-gold">0</span> G</div>
-          <div class="thread-display" title="幻影の糸：図鑑から装備の重ね着を解放する素材（ボス撃破で入手）">🧵 <span id="camp-threads">0</span></div>
+          <div class="thread-display" title="幻影の糸：図鑑から装備の重ね着を解放する素材（ハード／エンドレスのボス撃破で入手）">🧵 <span id="camp-threads">0</span></div>
           <button id="btn-debug-wardrobe" class="pixel-btn small debug-btn hidden" title="デバッグモード：全衣装を着せ替え試着（通常セーブは保護されます）">🧪 デバッグ試着</button>
           <button id="btn-open-shop" class="pixel-btn small primary" title="ゴールドで装備ボックスを購入">🛍️ ショップ</button>
           <button id="btn-open-codex" class="pixel-btn small gold">📖 図鑑・実績 <span id="codex-badge" class="notif-dot hidden">!</span></button>
@@ -153,7 +155,9 @@
               <button id="btn-preview-pose" class="pixel-btn tiny">モーション: 待機</button>
               <button id="btn-preview-flip" class="pixel-btn tiny">向き反転</button>
               <button id="btn-random-coord" class="pixel-btn tiny gold" title="登録済み衣装＆髪色からランダムにおまかせコーデ">🎲 おまかせ</button>
+              <button id="btn-random-series" class="pixel-btn tiny gold" title="解放済みシリーズから1式まるごとランダム着替え">👗 シリーズ</button>
               <button id="btn-open-layered" class="pixel-btn tiny layered-btn" title="図鑑に登録された装備の見た目だけを重ね着設定">✨ 重ね着 <span id="layered-count-badge" class="layered-count-badge hidden">0</span></button>
+              <button id="btn-open-photo" class="pixel-btn tiny" title="現在のコーデを背景付きPNG画像として撮影・保存">📸 撮影</button>
             </div>
             <div class="hair-picker" id="hair-picker" title="髪色・瞳カラー変更"></div>
             <div class="preset-bar" id="preset-bar"></div>
@@ -185,6 +189,12 @@
               <div class="inventory-tools">
                 <select id="inv-series-filter" class="pixel-select compact-select" title="シリーズ絞り込み">
                   <option value="all">シリーズ: すべて</option>
+                </select>
+                <select id="inv-status-filter" class="pixel-select compact-select" title="状態絞り込み">
+                  <option value="all">状態: すべて</option>
+                  <option value="synth">🧵 昇格可のみ</option>
+                  <option value="locked">🔒 ロック中のみ</option>
+                  <option value="unlocked">🔓 未ロックのみ</option>
                 </select>
                 <select id="inv-sort-select" class="pixel-select compact-select" title="並び替え">
                   <option value="rarity">並び: レアリティ順</option>
@@ -235,7 +245,8 @@
             <div class="stage-selector">
               <label for="stage-select">出撃ステージ:</label>
               <select id="stage-select" class="pixel-select"></select>
-              <button id="btn-toggle-hard" class="pixel-btn tiny hidden" title="難易度切替（通常 / ハード / エンドレス）">難易度: 通常</button>
+              <button id="btn-toggle-hard" class="pixel-btn tiny hidden" title="難易度切替（ノーマル / ハード / エンドレス）">⚔️ 難易度: ノーマル</button>
+              <span id="stage-ach-count" class="stage-ach-chip" title="解除済みの実績数（ステージ解放条件）">🏆 実績 0/50</span>
               <span id="stage-desc" class="stage-desc"></span>
             </div>
             <button id="btn-sortie" class="pixel-btn primary large">⚔️ バトルへ出撃！</button>
@@ -261,6 +272,7 @@
       <div class="modal-card element-card">
         <h2 class="modal-title">🔮 属性覚醒！ 🔮</h2>
         <p class="modal-subtitle">武器に付与・強化する属性を1つ選んでください（2属性の組み合わせで合成属性が解放！）</p>
+        <div id="element-ultimate-progress" class="element-ult-progress hidden"></div>
         <div id="element-choices" class="choice-list"></div>
         <div class="choice-modal-footer">
           <button id="btn-reroll-element" class="pixel-btn small gold">🎲 引き直す（残り 2 回）[R]</button>
@@ -300,6 +312,8 @@
         <div id="pause-stats" class="stats-grid pause-stats-box"></div>
         <h3 class="panel-subtitle" style="margin-top:10px;">🔮 発動中の属性</h3>
         <div id="pause-elements" class="pause-elements-list"></div>
+        <h3 class="panel-subtitle" style="margin-top:10px;">✨ 取得済みのレベルアップ強化</h3>
+        <div id="pause-upgrades" class="pause-upgrades-list"></div>
         <div class="pause-sound-box">
           <div class="pause-sound-head">
             <h3 class="panel-subtitle" style="margin:0;">🔊 サウンド調整</h3>
@@ -355,6 +369,61 @@
         <div class="result-actions">
           <button id="btn-confirm-cancel" class="pixel-btn">キャンセル</button>
           <button id="btn-confirm-ok" class="pixel-btn primary">実行する</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- コーデ名編集モーダル -->
+    <div id="preset-rename-modal" class="modal-backdrop confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="preset-rename-title">
+      <div class="modal-card retreat-card">
+        <h2 id="preset-rename-title" class="modal-title">✏️ コーデ名の編集</h2>
+        <p id="preset-rename-subtitle" class="modal-subtitle">コーデ1 の名前を入力してください（空欄でデフォルトに戻します）</p>
+        <input id="preset-rename-input" class="pixel-input preset-rename-input" type="text" maxlength="16" placeholder="例: ボス攻略用 / 普段着（最大16文字）" autocomplete="off" />
+        <div class="result-actions">
+          <button id="btn-preset-rename-cancel" class="pixel-btn">キャンセル</button>
+          <button id="btn-preset-rename-ok" class="pixel-btn primary">💾 保存する</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- フォトモードモーダル -->
+    <div id="photo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="photo-modal-title">
+      <div class="modal-card photo-card">
+        <div class="codex-header">
+          <h2 id="photo-modal-title" class="modal-title">📸 フォトモード</h2>
+          <button id="btn-close-photo" class="pixel-btn small">✕ 閉じる</button>
+        </div>
+        <p class="modal-subtitle">背景・ポーズ・解像度を選んでコーデをPNG画像として保存できます</p>
+        <div class="photo-canvas-wrap">
+          <canvas id="photo-canvas" width="480" height="360"></canvas>
+        </div>
+        <div class="photo-controls-grid">
+          <label class="photo-ctrl-item">
+            <span>背景</span>
+            <select id="photo-bg-select" class="pixel-select compact-select"></select>
+          </label>
+          <label class="photo-ctrl-item">
+            <span>モーション</span>
+            <select id="photo-pose-select" class="pixel-select compact-select">
+              <option value="idle">待機</option>
+              <option value="walk">歩行</option>
+              <option value="attack">攻撃</option>
+              <option value="hurt">被弾</option>
+            </select>
+          </label>
+          <label class="photo-ctrl-item">
+            <span>保存サイズ</span>
+            <select id="photo-size-select" class="pixel-select compact-select">
+              <option value="480x360">480 × 360</option>
+              <option value="720x540" selected>720 × 540</option>
+              <option value="960x720">960 × 720</option>
+            </select>
+          </label>
+        </div>
+        <div class="result-actions" style="margin-top:12px;">
+          <button id="btn-photo-flip" class="pixel-btn small">↔ 向き反転</button>
+          <button id="btn-photo-pause" class="pixel-btn small">⏸ 一時停止</button>
+          <button id="btn-photo-download" class="pixel-btn primary">📥 PNG保存</button>
         </div>
       </div>
     </div>
@@ -456,7 +525,7 @@
           </section>
 
           <div class="settings-footer-row">
-            <span id="settings-version-tag" class="settings-version-badge">CLOZET MAIDEN v0.2.0</span>
+            <span id="settings-version-tag" class="settings-version-badge">CLOZET MAIDEN v0.3.0</span>
             <button id="btn-back-to-title" class="pixel-btn small">🖼️ タイトル画面へ戻る</button>
           </div>
         </div>
@@ -498,6 +567,6 @@
     <div id="global-toast-container" class="global-toast-container"></div>
   </div>
 
-  <script type="module" src="js/main.js?v=0.2.0"></script>
+  <script type="module" src="js/main.js?v=0.3.0"></script>
 </body>
 </html>

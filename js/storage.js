@@ -20,6 +20,18 @@ export function loadSaveData() {
 const VALID_SLOTS = new Set(["weapon", "head", "body", "arms", "waist", "feet"]);
 const VALID_RARITIES = new Set(["common", "uncommon", "rare", "epic", "legendary"]);
 
+export const PRESET_SLOT_COUNT = 10;
+
+export function normalizePresets(raw) {
+  const src = Array.isArray(raw) ? raw : [];
+  const len = Math.max(PRESET_SLOT_COUNT, src.length);
+  const out = new Array(len).fill(null);
+  for (let i = 0; i < src.length; i++) {
+    out[i] = src[i] && typeof src[i] === "object" ? src[i] : null;
+  }
+  return out;
+}
+
 function clampVolume(v, fallback = 1) {
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
@@ -36,7 +48,7 @@ export function buildSavePayload(state) {
     equipped: state.equipped && typeof state.equipped === "object" ? state.equipped : {},
     inventory: Array.isArray(state.inventory) ? state.inventory : [],
     hairTheme: state.hairTheme || "sakura",
-    presets: Array.isArray(state.presets) ? state.presets : [null, null, null],
+    presets: normalizePresets(state.presets),
     discoveredElements: Array.isArray(state.discoveredElements) ? state.discoveredElements : [],
     discoveredItems: Array.isArray(state.discoveredItems) ? state.discoveredItems : [],
     mirageThreads: Math.max(0, Math.floor(Number(state.mirageThreads) || 0)),
@@ -48,6 +60,9 @@ export function buildSavePayload(state) {
       bossKills: 0,
       maxUpgrade: 0,
       endlessBestSec: 0,
+      endlessBestByStage: {},
+      justDodgeCount: 0,
+      enragedBossKills: 0,
       shopBuys: 0,
       battlesPlayed: 0,
       maxBattleLevel: 0,

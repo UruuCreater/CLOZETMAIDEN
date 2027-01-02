@@ -6,9 +6,11 @@ export const STAGES = [
     name: "Stage 1: はじまりの草原",
     shortName: "はじまりの草原",
     theme: "meadow",
+    weakElements: ["fire", "wind"],
     desc: "スライムとコウモリが棲む草原。ボス全2戦！3分でキングスライム降臨！",
     bossTime: 180,
     eliteTimes: [40, 130],
+    requiredAchievements: 0,
     stagePower: 1.0,
     tileColors: {
       base: "#4c8c58",
@@ -54,9 +56,11 @@ export const STAGES = [
     name: "Stage 2: 黄昏の森",
     shortName: "黄昏の森",
     theme: "forest",
+    weakElements: ["fire"],
     desc: "ゴブリンとオオカミが迫る夕暮れの森。ボス全2戦！最奥に老木トレント！",
     bossTime: 200,
     eliteTimes: [45, 145],
+    requiredAchievements: 3,
     stagePower: 1.45,
     tileColors: {
       base: "#3d543c",
@@ -102,9 +106,11 @@ export const STAGES = [
     name: "Stage 3: クリスタル洞窟",
     shortName: "クリスタル洞窟",
     theme: "cave",
+    weakElements: ["thunder"],
     desc: "骨弾スケルトンとゴーレムの洞窟。ボス全3戦！最奥にクリスタルドラゴン！",
     bossTime: 270,
     eliteTimes: [40, 130, 220],
+    requiredAchievements: 6,
     stagePower: 1.95,
     tileColors: {
       base: "#2c2442",
@@ -151,9 +157,11 @@ export const STAGES = [
     name: "Stage 4: 星屑の聖域",
     shortName: "星屑の聖域",
     theme: "astral",
+    weakElements: ["thunder", "wind"],
     desc: "星屑が舞う幻想の聖域。ボス全3戦！歴代の精鋭と星屑の竜が待ち受ける！",
     bossTime: 285,
     eliteTimes: [45, 140, 235],
+    requiredAchievements: 10,
     stagePower: 2.35,
     tileColors: {
       base: "#17132b",
@@ -202,9 +210,11 @@ export const STAGES = [
     name: "Stage 5: 常夏のサンゴビーチ",
     shortName: "サンゴビーチ",
     theme: "beach",
+    weakElements: ["thunder"],
     desc: "きらめく砂浜にサンゴガニと発光クラゲ！ボス全3戦！最後はクラーケン・ロード！",
     bossTime: 285,
     eliteTimes: [45, 140, 235],
+    requiredAchievements: 14,
     stagePower: 2.75,
     tileColors: {
       base: "#e6c98a",
@@ -251,9 +261,11 @@ export const STAGES = [
     name: "Stage 6: 紅蓮の溶岩神殿",
     shortName: "溶岩神殿",
     theme: "volcano",
+    weakElements: ["water"],
     desc: "灼熱の火球インプと溶岩騎士の神殿。ボス全4戦！頂点に不死鳥イグニス！",
     bossTime: 360,
     eliteTimes: [40, 130, 220, 310],
+    requiredAchievements: 18,
     stagePower: 3.25,
     tileColors: {
       base: "#2b1c24",
@@ -301,9 +313,11 @@ export const STAGES = [
     name: "Stage 7: 夢幻のクロゼット回廊",
     shortName: "夢幻回廊",
     theme: "closet",
+    weakElements: ["fire", "water"],
     desc: "薔薇と鏡が煌めく最終回廊。ボス全4戦！最奥に鏡姫ミラージュ！",
     bossTime: 380,
     eliteTimes: [45, 140, 235, 330],
+    requiredAchievements: 22,
     stagePower: 3.8,
     tileColors: {
       base: "#2a1530",
@@ -389,8 +403,8 @@ export function buildEffectiveStage(baseStage, difficulty = "normal") {
 
   const rw = baseStage.rarityWeights || {};
   if (mode === "endless") {
-    const baseBossHp = Math.max(1000, baseStage.boss?.hp || 1200);
-    const baseBossAtk = Math.max(14, baseStage.boss?.atk || 18);
+    const baseBossHp = Math.round(Math.max(1000, baseStage.boss?.hp || 1200) * 2.0);
+    const baseBossAtk = Math.round(Math.max(14, baseStage.boss?.atk || 18) * 1.6);
     const baseBossGold = Math.max(120, baseStage.boss?.goldReward || 180);
     const uniqueBosses = [];
     const seenKinds = new Set();
@@ -405,6 +419,9 @@ export function buildEffectiveStage(baseStage, difficulty = "normal") {
       ordered.push({
         ...baseStage.boss,
         name: `∞ ${baseStage.boss.name}`,
+        hp: Math.round(baseStage.boss.hp * 2.0),
+        atk: Math.round(baseStage.boss.atk * 1.6),
+        speed: Math.round(baseStage.boss.speed * 1.2),
       });
     }
     for (const b of uniqueBosses) {
@@ -414,6 +431,7 @@ export function buildEffectiveStage(baseStage, difficulty = "normal") {
         name: `∞ ${b.name}`,
         hp: Math.round(baseBossHp * (0.9 + Math.min(0.45, ordered.length * 0.08))),
         atk: Math.round(baseBossAtk * (0.95 + Math.min(0.25, ordered.length * 0.04))),
+        speed: Math.round(b.speed * 1.2),
         goldReward: Math.round(baseBossGold * (0.95 + Math.min(0.35, ordered.length * 0.06))),
       });
     }
@@ -427,11 +445,14 @@ export function buildEffectiveStage(baseStage, difficulty = "normal") {
       shortName: `∞ ${baseStage.shortName}`,
       bossTime: 90,
       eliteTimes: [30, 60],
-      stagePower: Number((baseStage.stagePower + 0.2).toFixed(2)),
-      hardGoldMult: 1.35,
-      spawnIntervalBase: Number((baseStage.spawnIntervalBase / 1.15).toFixed(2)),
-      spawnIntervalMin: Number((baseStage.spawnIntervalMin / 1.15).toFixed(2)),
-      maxEnemies: Math.round(baseStage.maxEnemies * 1.18),
+      stagePower: Number((baseStage.stagePower + 0.55).toFixed(2)),
+      hardHpMult: 2.0,
+      hardAtkMult: 1.6,
+      hardSpeedMult: 1.2,
+      hardGoldMult: 1.2,
+      spawnIntervalBase: Number((baseStage.spawnIntervalBase / 1.3).toFixed(2)),
+      spawnIntervalMin: Number((baseStage.spawnIntervalMin / 1.3).toFixed(2)),
+      maxEnemies: Math.round(baseStage.maxEnemies * 1.3),
       boss: ordered[0] || baseStage.boss,
       bossPool: ordered,
       rarityWeights: {
@@ -452,7 +473,6 @@ export function buildEffectiveStage(baseStage, difficulty = "normal") {
           hp: Math.round(b.hp * 1.65),
           atk: Math.round(b.atk * 1.35),
           speed: Math.round(b.speed * 1.12),
-          goldReward: Math.round(b.goldReward * 1.6),
         }
       : b;
   return {
@@ -466,7 +486,7 @@ export function buildEffectiveStage(baseStage, difficulty = "normal") {
     hardHpMult: 1.65,
     hardAtkMult: 1.35,
     hardSpeedMult: 1.12,
-    hardGoldMult: 1.6,
+    hardGoldMult: 1.35,
     spawnIntervalBase: Number((baseStage.spawnIntervalBase / 1.2).toFixed(2)),
     spawnIntervalMin: Number((baseStage.spawnIntervalMin / 1.2).toFixed(2)),
     maxEnemies: Math.round(baseStage.maxEnemies * 1.2),

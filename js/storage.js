@@ -31,6 +31,7 @@ export function buildSavePayload(state) {
     version: 3,
     gold: Math.max(0, Math.floor(Number(state.gold) || 0)),
     unlockedStageIndex: Math.max(0, Math.floor(Number(state.unlockedStageIndex) || 0)),
+    lastStageIndex: Math.max(0, Math.floor(Number(state.lastStageIndex) || 0)),
     clearedStages: Array.isArray(state.clearedStages) ? state.clearedStages : [],
     equipped: state.equipped && typeof state.equipped === "object" ? state.equipped : {},
     inventory: Array.isArray(state.inventory) ? state.inventory : [],
@@ -65,6 +66,9 @@ export function buildSavePayload(state) {
     bgmEnabled: state.bgmEnabled ?? true,
     bgmVolume: clampVolume(state.bgmVolume, 1),
     seVolume: clampVolume(state.seVolume, 1),
+    showReachCircle: state.showReachCircle ?? true,
+    hardMode: Boolean(state.hardMode),
+    clearedHardStages: Array.isArray(state.clearedHardStages) ? state.clearedHardStages : [],
   };
 }
 
@@ -72,8 +76,9 @@ export function saveGameData(state) {
   try {
     const payload = buildSavePayload(state);
     localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
-  } catch {
-    // ストレージ容量超過やプライベートモード時は無視
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message || "save_failed" };
   }
 }
 

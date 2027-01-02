@@ -11,7 +11,7 @@
   <title>CLOZET MAIDEN - クロゼット・メイデン</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='3' fill='%232c213d'/><text x='8' y='12.5' text-anchor='middle' font-size='11'>✨</text></svg>" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=0.2.0" />
 </head>
 <body>
   <!-- 起動時スプラッシュ演出 -->
@@ -92,6 +92,7 @@
         </div>
 
         <div class="hud-right">
+          <div id="hud-debug-badge" class="hud-debug-badge hidden">🧪 試着中（非保存）</div>
           <div class="hud-stat-chip">💀 <span id="hud-kills">0</span></div>
           <div class="hud-stat-chip">🪙 <span id="hud-gold">0</span></div>
           <div class="hud-stat-chip">🎁 <span id="hud-chests">0</span></div>
@@ -109,12 +110,19 @@
         </div>
       </div>
 
+      <!-- 回避ステップ（ダッシュ）ボタン -->
+      <button id="btn-dash" class="dash-action-btn" title="回避ステップ (Space / Shift)">
+        <span class="dash-btn-icon">💨</span>
+        <span id="dash-btn-label" class="dash-btn-label">回避</span>
+        <span id="dash-btn-cd" class="dash-btn-cd hidden">3.2s</span>
+      </button>
+
       <!-- 獲得通知トースト -->
       <div id="battle-toast-container" class="toast-container"></div>
 
       <!-- 操作ヒント（PC向け、数秒でフェードまたは控えめ表示） -->
       <div id="battle-controls-hint" class="controls-hint">
-        移動: WASD / 矢印キー / 画面ドラッグ ・ 一時停止: ESC / P（攻撃は自動）
+        移動: WASD / 矢印キー / 画面ドラッグ ・ 回避: Space / Shift ・ 一時停止: ESC / P（攻撃は自動）
       </div>
     </div>
 
@@ -142,6 +150,7 @@
             <div class="preview-controls">
               <button id="btn-preview-pose" class="pixel-btn tiny">モーション: 待機</button>
               <button id="btn-preview-flip" class="pixel-btn tiny">向き反転</button>
+              <button id="btn-random-coord" class="pixel-btn tiny gold" title="登録済み衣装＆髪色からランダムにおまかせコーデ">🎲 おまかせ</button>
               <button id="btn-open-layered" class="pixel-btn tiny layered-btn" title="図鑑に登録された装備の見た目だけを重ね着設定">✨ 重ね着 <span id="layered-count-badge" class="layered-count-badge hidden">0</span></button>
             </div>
             <div class="hair-picker" id="hair-picker" title="髪色・瞳カラー変更"></div>
@@ -172,6 +181,9 @@
             <div class="inventory-title-row">
               <h2 class="panel-title">🎒 装備ボックス (<span id="inv-count">0</span>)</h2>
               <div class="inventory-tools">
+                <select id="inv-series-filter" class="pixel-select compact-select" title="シリーズ絞り込み">
+                  <option value="all">シリーズ: すべて</option>
+                </select>
                 <select id="inv-sort-select" class="pixel-select compact-select" title="並び替え">
                   <option value="rarity">並び: レアリティ順</option>
                   <option value="power">並び: 強さ順</option>
@@ -221,6 +233,7 @@
             <div class="stage-selector">
               <label for="stage-select">出撃ステージ:</label>
               <select id="stage-select" class="pixel-select"></select>
+              <button id="btn-toggle-hard" class="pixel-btn tiny hidden" title="ハードモード切替（敵強化・獲得G×1.6・高レア率UP）">難易度: 通常</button>
               <span id="stage-desc" class="stage-desc"></span>
             </div>
             <button id="btn-sortie" class="pixel-btn primary large">⚔️ バトルへ出撃！</button>
@@ -235,6 +248,9 @@
         <h2 class="modal-title">✨ LEVEL UP! ✨</h2>
         <p class="modal-subtitle">一時強化を1つ選んでください</p>
         <div id="levelup-choices" class="choice-list"></div>
+        <div class="choice-modal-footer">
+          <button id="btn-reroll-levelup" class="pixel-btn small gold">🎲 引き直す（残り 3 回）[R]</button>
+        </div>
       </div>
     </div>
 
@@ -244,6 +260,9 @@
         <h2 class="modal-title">🔮 属性覚醒！ 🔮</h2>
         <p class="modal-subtitle">武器に付与・強化する属性を1つ選んでください（2属性の組み合わせで合成属性が解放！）</p>
         <div id="element-choices" class="choice-list"></div>
+        <div class="choice-modal-footer">
+          <button id="btn-reroll-element" class="pixel-btn small gold">🎲 引き直す（残り 2 回）[R]</button>
+        </div>
       </div>
     </div>
 
@@ -252,12 +271,19 @@
       <div class="modal-card result-card">
         <h2 id="result-title" class="modal-title">STAGE CLEAR!</h2>
         <p id="result-subtitle" class="modal-subtitle"></p>
+        <div id="result-unlock-banner" class="result-unlock-banner hidden"></div>
         <div id="result-summary" class="result-summary"></div>
+        <div id="result-report-section" class="result-report-section hidden">
+          <h3 class="panel-subtitle">📊 バトルレポート（与ダメージ内訳）</h3>
+          <div id="result-report-meta" class="result-report-meta"></div>
+          <div id="result-report-bars" class="result-report-bars"></div>
+        </div>
         <div class="result-loot-section">
           <h3 class="panel-subtitle">🎁 持ち帰り装備</h3>
           <div id="result-loot-list" class="result-loot-list"></div>
         </div>
         <div class="result-actions">
+          <button id="btn-result-next" class="pixel-btn gold hidden">▶ 次のステージへ</button>
           <button id="btn-result-camp" class="pixel-btn primary">🏠 拠点へ戻る</button>
           <button id="btn-result-retry" class="pixel-btn">🔄 もう一度出撃</button>
         </div>
@@ -276,6 +302,7 @@
           <div class="pause-sound-head">
             <h3 class="panel-subtitle" style="margin:0;">🔊 サウンド調整</h3>
             <div class="pause-sound-btns">
+              <button id="btn-pause-reach" class="pixel-btn tiny" title="攻撃リーチ円の表示切替">🎯 リーチ ON</button>
               <button id="btn-pause-bgm" class="pixel-btn tiny">🎵 BGM ON</button>
               <button id="btn-pause-mute" class="pixel-btn tiny">🔊 ON</button>
             </div>
@@ -313,6 +340,19 @@
         <div class="result-actions">
           <button id="btn-retreat-cancel" class="pixel-btn primary">▶ バトルを続ける</button>
           <button id="btn-retreat-confirm" class="pixel-btn danger">🏠 拠点へ帰還</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 汎用確認モーダル（一括売却・強化引き継ぎ・セーブ初期化など） -->
+    <div id="confirm-modal" class="modal-backdrop confirm-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+      <div class="modal-card retreat-card">
+        <h2 id="confirm-modal-title" class="modal-title">確認</h2>
+        <p id="confirm-modal-message" class="modal-subtitle"></p>
+        <p id="confirm-modal-note" class="retreat-note hidden"></p>
+        <div class="result-actions">
+          <button id="btn-confirm-cancel" class="pixel-btn">キャンセル</button>
+          <button id="btn-confirm-ok" class="pixel-btn primary">実行する</button>
         </div>
       </div>
     </div>
@@ -375,6 +415,17 @@
           </section>
 
           <section class="settings-section">
+            <h3 class="panel-subtitle">🎮 バトル表示設定</h3>
+            <div class="settings-row">
+              <div class="settings-row-info">
+                <div class="settings-row-label">攻撃リーチ円を表示</div>
+                <div class="settings-row-desc">バトル中、キャラの周囲に武器の攻撃射程を薄い円で表示します</div>
+              </div>
+              <button id="btn-settings-reach" class="pixel-btn small">🎯 表示 ON</button>
+            </div>
+          </section>
+
+          <section class="settings-section">
             <h3 class="panel-subtitle">💾 セーブデータ管理</h3>
             <p class="settings-note">
               現在のセーブデータを JSON ファイルやテキストとしてバックアップ・復元できます。
@@ -403,7 +454,7 @@
           </section>
 
           <div class="settings-footer-row">
-            <span id="settings-version-tag" class="settings-version-badge">CLOZET MAIDEN v1.0.0</span>
+            <span id="settings-version-tag" class="settings-version-badge">CLOZET MAIDEN v0.2.0</span>
             <button id="btn-back-to-title" class="pixel-btn small">🖼️ タイトル画面へ戻る</button>
           </div>
         </div>
@@ -441,8 +492,10 @@
         <div class="gacha-reveal-phase hidden" id="gacha-reveal-phase"></div>
       </div>
     </div>
+    <!-- 汎用通知トースト（拠点・セーブ警告など） -->
+    <div id="global-toast-container" class="global-toast-container"></div>
   </div>
 
-  <script type="module" src="js/main.js"></script>
+  <script type="module" src="js/main.js?v=0.2.0"></script>
 </body>
 </html>

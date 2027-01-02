@@ -286,6 +286,33 @@ export const EQUIPMENT_SERIES = [
       { count: 4, label: "移動速度 +18 / クリ率 +10%", stats: { moveSpeed: 18, critRate: 0.1 } },
     ],
   },
+  {
+    id: "idol",
+    name: "ステージアイドル",
+    parts: { head: "idol_crown", body: "idol_top", arms: "idol_bands", waist: "idol_skirt", feet: "idol_boots" },
+    bonuses: [
+      { count: 2, label: "攻撃速度 +10% / 移動速度 +14", stats: { attackSpeed: 0.1, moveSpeed: 14 } },
+      { count: 4, label: "攻撃速度 +15% / 経験値 +20%", stats: { attackSpeed: 0.15, expBonus: 0.2 } },
+    ],
+  },
+  {
+    id: "jiangshi",
+    name: "キョンシー道士",
+    parts: { head: "jiangshi_hat", body: "jiangshi_coat", arms: "jiangshi_sleeves", waist: "jiangshi_skirt", feet: "jiangshi_shoes" },
+    bonuses: [
+      { count: 2, label: "回避率 +7% / 移動速度 +14", stats: { dodge: 0.07, moveSpeed: 14 } },
+      { count: 4, label: "回避率 +10% / クリ率 +10%", stats: { dodge: 0.1, critRate: 0.1 } },
+    ],
+  },
+  {
+    id: "police",
+    name: "ミニスカポリス",
+    parts: { head: "police_cap", body: "police_shirt", arms: "police_gloves", waist: "police_skirt", feet: "police_boots" },
+    bonuses: [
+      { count: 2, label: "攻撃力 +9 / 防御力 +5", stats: { atk: 9, def: 5 } },
+      { count: 4, label: "攻撃力 +15 / 移動速度 +18", stats: { atk: 15, moveSpeed: 18 } },
+    ],
+  },
 ];
 
 export function getItemSeries(item) {
@@ -295,6 +322,43 @@ export function getItemSeries(item) {
     if (s.extraParts?.[item.slot]?.includes(item.spriteId)) return s;
   }
   return null;
+}
+
+// 全28シリーズのフルセット固有パッシブ定義（各シリーズの全部位装備で発動）
+export const SERIES_FULL_SET_BONUSES = {
+  casual: { icon: "🧲", name: "気ままな回収", kind: "magnet_pulse", interval: 5.5, radius: 280, color: "#72efdd", desc: "5.5秒ごとに周囲280pxのジェム・属性オーブを自動吸引" },
+  magical: { icon: "🌟", name: "マジカルスター波", kind: "aura_pulse", interval: 3.2, radius: 135, atkMult: 1.1, color: "#f472b6", desc: "3.2秒ごとに周囲135pxへ魔法波（ATK×1.1）" },
+  cafe: { icon: "🍰", name: "スイーツタイム", kind: "regen", interval: 5.0, healPct: 0.05, desc: "5.0秒ごとに最大HPの5%自動回復" },
+  angel: { icon: "👼", name: "聖なる癒し", kind: "regen", interval: 4.5, healPct: 0.06, knockback: 150, radius: 120, color: "#fef08a", desc: "4.5秒ごとに最大HPの6%回復＋周囲の敵を押し返す" },
+  nurse: { icon: "💉", name: "ナイチンゲール回復", kind: "regen", interval: 4.0, healPct: 0.07, desc: "4.0秒ごとに最大HPの7%自動回復" },
+  cyber: { icon: "⚡", name: "サイバーオーバードライブ", kind: "dash_shock", radius: 125, atkMult: 1.35, color: "#22d3ee", stats: { dashCdReduce: 0.3 }, desc: "回避CD -30%＋回避時に電撃衝撃波（ATK×1.35）" },
+  kunoichi: { icon: "🥷", name: "影分身・手裏剣", kind: "dash_shock", radius: 120, atkMult: 1.25, color: "#f43f5e", stats: { dashCdReduce: 0.3 }, desc: "回避CD -30%＋回避時に手裏剣衝撃波（ATK×1.25）" },
+  devil: { icon: "🦇", name: "ダークフレイム", kind: "homing_shot", interval: 2.0, atkMult: 1.25, color: "#f43f5e", desc: "2.0秒ごとに追尾ダーク弾（ATK×1.25）" },
+  military: { icon: "💥", name: "タクティカルショック", kind: "aura_pulse", interval: 3.4, radius: 140, atkMult: 1.25, color: "#fb923c", desc: "3.4秒ごとに周囲140pxへ爆風波（ATK×1.25）" },
+  pirate: { icon: "🏴‍☠️", name: "略奪の魂", kind: "kill_heal", chance: 0.22, healPct: 0.03, stats: { goldBonus: 0.15 }, desc: "撃破時22%でHP3%回復＋獲得ゴールド +15%" },
+  adventurer: { icon: "🧭", name: "冒険者の勘", kind: "magnet_pulse", interval: 5.5, radius: 280, color: "#72efdd", desc: "5.5秒ごとに周囲280pxのジェム・属性オーブを自動吸引" },
+  maid: { icon: "🫖", name: "極上の給仕", kind: "stat_only", stats: { goldBonus: 0.25, expBonus: 0.2 }, desc: "獲得ゴールド +25% / 経験値 +20%" },
+  knight: { icon: "🛡️", name: "聖騎士の結界", kind: "barrier_wave", interval: 4.5, radius: 135, atkMult: 1.0, color: "#93c5fd", desc: "4.5秒ごとに周囲135pxの敵弾消去＋衝撃波（ATK×1.0）" },
+  princess: { icon: "👑", name: "王女の祝福", kind: "stat_only", stats: { goldBonus: 0.3, expBonus: 0.2 }, desc: "獲得ゴールド +30% / 経験値 +20%" },
+  ranger: { icon: "🌿", name: "森の呼び声", kind: "magnet_pulse", interval: 5.0, radius: 300, color: "#4ade80", desc: "5.0秒ごとに周囲300pxのジェム・属性オーブを自動吸引" },
+  sailor: { icon: "🎀", name: "青春ブースト", kind: "stat_only", stats: { goldBonus: 0.2, expBonus: 0.25 }, desc: "獲得ゴールド +20% / 経験値 +25%" },
+  swim: { icon: "🌊", name: "サマースプラッシュ", kind: "aura_pulse", interval: 3.0, radius: 130, atkMult: 1.0, slow: true, color: "#38bdf8", desc: "3.0秒ごとに周囲130pxへ水波紋（ATK×1.0＋スロー）" },
+  white_bikini: { icon: "🐚", name: "真夏の輝き", kind: "kill_heal", chance: 0.25, healPct: 0.03, stats: { moveSpeed: 10 }, desc: "撃破時25%でHP3%回復＋移動速度 +10" },
+  bath: { icon: "♨️", name: "湯上りリラックス", kind: "regen", interval: 4.5, healPct: 0.06, desc: "4.5秒ごとに最大HPの6%自動回復" },
+  camisole: { icon: "🫧", name: "ふわふわ吸引", kind: "magnet_pulse", interval: 5.5, radius: 280, color: "#c4b5fd", desc: "5.5秒ごとに周囲280pxのジェム・属性オーブを自動吸引" },
+  goth: { icon: "🦇", name: "使い魔コウモリ", kind: "homing_shot", interval: 1.9, atkMult: 1.15, color: "#c084fc", desc: "1.9秒ごとに追尾コウモリ弾（ATK×1.15）" },
+  witch: { icon: "🔮", name: "星詠みの追尾弾", kind: "homing_shot", interval: 2.4, atkMult: 1.0, color: "#a78bfa", desc: "2.4秒ごとに追尾スター弾（ATK×1.0）" },
+  miko: { icon: "⛩️", name: "破魔の結界", kind: "barrier_wave", interval: 4.2, radius: 145, atkMult: 1.15, color: "#fde047", desc: "4.2秒ごとに周囲145pxの敵弾消去＋破魔波（ATK×1.15）" },
+  china: { icon: "🐉", name: "龍拳ステップ", kind: "dash_shock", radius: 125, atkMult: 1.3, color: "#fbbf24", stats: { dashCdReduce: 0.28 }, desc: "回避CD -28%＋回避時に気功衝撃波（ATK×1.3）" },
+  cheer: { icon: "📣", name: "チア応援ウェーブ", kind: "aura_pulse", interval: 3.0, radius: 135, atkMult: 1.1, healPct: 0.02, color: "#fb7185", desc: "3.0秒ごとに周囲135pxへ応援波（ATK×1.1＋HP2%回復）" },
+  idol: { icon: "🎤", name: "アンコール・フィーバー", kind: "stat_only", stats: { goldBonus: 0.22, expBonus: 0.25 }, desc: "獲得ゴールド +22% / 経験値 +25%" },
+  jiangshi: { icon: "🧿", name: "精気吸収", kind: "kill_heal", chance: 0.26, healPct: 0.035, desc: "撃破時26%で最大HP3.5%回復" },
+  police: { icon: "🚨", name: "スタンサイレン", kind: "aura_pulse", interval: 3.2, radius: 130, atkMult: 1.0, stun: 0.65, color: "#60a5fa", desc: "3.2秒ごとに周囲130pxへサイレン波（ATK×1.0＋短スタン）" },
+};
+
+export function getSeriesFullSetBonus(seriesOrId) {
+  const id = typeof seriesOrId === "string" ? seriesOrId : seriesOrId?.id;
+  return id ? SERIES_FULL_SET_BONUSES[id] || null : null;
 }
 
 export function getActiveSeriesBonuses(equippedItems) {
@@ -311,8 +375,9 @@ export function getActiveSeriesBonuses(equippedItems) {
     if (!series) continue;
     const totalParts = Object.values(series.parts).filter(Boolean).length;
     const unlockedBonuses = (series.bonuses || []).filter((b) => count >= b.count);
-    if (unlockedBonuses.length > 0) {
-      active.push({ series, count, totalParts, unlockedBonuses });
+    const fullSetBonus = count >= totalParts ? getSeriesFullSetBonus(series) : null;
+    if (unlockedBonuses.length > 0 || fullSetBonus) {
+      active.push({ series, count, totalParts, unlockedBonuses, fullSetBonus });
     }
   }
   return active;
@@ -900,6 +965,34 @@ const ITEM_TEMPLATES = {
         { k: "#831843", "1": "#ec4899", "2": "#be185d", w: "#ffffff", g: "#fde047" },
       ],
     },
+    {
+      name: "アイドルミニクラウン",
+      spriteId: "idol_crown",
+      baseStats: { maxHp: 26, critRate: 0.08 },
+      palettes: [
+        { k: "#6b1742", "1": "#ff5ca8", "2": "#db2777", w: "#ffffff", g: "#fde047" },
+        { k: "#0c4a6e", "1": "#38bdf8", "2": "#0284c7", w: "#ffffff", g: "#fde047" },
+        { k: "#581c87", "1": "#a855f7", "2": "#7e22ce", w: "#ffffff", g: "#fde047" },
+      ],
+    },
+    {
+      name: "キョンシーお札帽",
+      spriteId: "jiangshi_hat",
+      baseStats: { maxHp: 26, critRate: 0.09 },
+      palettes: [
+        { k: "#0c4a6e", "1": "#252c48", "2": "#1e293b", g: "#fde047", b: "#dc2626" },
+        { k: "#3b0764", "1": "#4c1d95", "2": "#1e1b29", g: "#fde047", b: "#dc2626" },
+      ],
+    },
+    {
+      name: "ポリスキャップ",
+      spriteId: "police_cap",
+      baseStats: { maxHp: 30, critRate: 0.07 },
+      palettes: [
+        { k: "#172554", "1": "#1d4ed8", "2": "#1e293b", g: "#fbbf24" },
+        { k: "#18181b", "1": "#27272a", "2": "#09090b", g: "#fbbf24" },
+      ],
+    },
   ],
 
   body: [
@@ -1126,6 +1219,34 @@ const ITEM_TEMPLATES = {
         { k: "#831843", "1": "#ec4899", "2": "#be185d", w: "#ffffff", g: "#fde047" },
       ],
     },
+    {
+      name: "ステージフリルベスト",
+      spriteId: "idol_top",
+      baseStats: { def: 5, maxHp: 34 },
+      palettes: [
+        { k: "#6b1742", "1": "#ff5ca8", "2": "#db2777", w: "#ffffff", g: "#fde047" },
+        { k: "#0c4a6e", "1": "#38bdf8", "2": "#0284c7", w: "#ffffff", g: "#fde047" },
+        { k: "#581c87", "1": "#a855f7", "2": "#7e22ce", w: "#ffffff", g: "#fde047" },
+      ],
+    },
+    {
+      name: "道士チャイナコート",
+      spriteId: "jiangshi_coat",
+      baseStats: { def: 6, maxHp: 36 },
+      palettes: [
+        { k: "#0c4a6e", "1": "#0ea5e9", "2": "#1e293b", g: "#fde047" },
+        { k: "#3b0764", "1": "#9333ea", "2": "#1e1b29", g: "#fde047" },
+      ],
+    },
+    {
+      name: "ポリスシャツ＆ネクタイ",
+      spriteId: "police_shirt",
+      baseStats: { def: 7, maxHp: 38 },
+      palettes: [
+        { k: "#172554", "1": "#1d4ed8", "2": "#1e293b", w: "#ffffff", g: "#fbbf24" },
+        { k: "#18181b", "1": "#27272a", "2": "#09090b", w: "#ffffff", g: "#fbbf24" },
+      ],
+    },
   ],
 
   arms: [
@@ -1320,6 +1441,33 @@ const ITEM_TEMPLATES = {
         { k: "#7f1d1d", "1": "#ef4444", w: "#ffffff", g: "#fbbf24" },
         { k: "#1e3a8a", "1": "#3b82f6", w: "#ffffff", g: "#fde047" },
         { k: "#831843", "1": "#ec4899", w: "#ffffff", g: "#fde047" },
+      ],
+    },
+    {
+      name: "キラキラリストバンド",
+      spriteId: "idol_bands",
+      baseStats: { atk: 6, attackSpeed: 0.12 },
+      palettes: [
+        { k: "#6b1742", "1": "#ff5ca8", w: "#ffffff", g: "#fde047" },
+        { k: "#0c4a6e", "1": "#38bdf8", w: "#ffffff", g: "#fde047" },
+        { k: "#581c87", "1": "#a855f7", w: "#ffffff", g: "#fde047" },
+      ],
+    },
+    {
+      name: "キョンシー萌え袖カフス",
+      spriteId: "jiangshi_sleeves",
+      baseStats: { atk: 8, attackSpeed: 0.10 },
+      palettes: [
+        { k: "#0c4a6e", "1": "#0ea5e9", "2": "#1e293b", g: "#fde047" },
+        { k: "#3b0764", "1": "#9333ea", "2": "#1e1b29", g: "#fde047" },
+      ],
+    },
+    {
+      name: "ポリスレザーグローブ",
+      spriteId: "police_gloves",
+      baseStats: { atk: 9, attackSpeed: 0.08 },
+      palettes: [
+        { k: "#0f172a", "1": "#27272a", "2": "#09090b", g: "#fbbf24" },
       ],
     },
   ],
@@ -1543,6 +1691,34 @@ const ITEM_TEMPLATES = {
         { k: "#831843", "1": "#ec4899", "2": "#be185d", w: "#ffffff", g: "#fde047" },
       ],
     },
+    {
+      name: "多段フリルチェックミニ",
+      spriteId: "idol_skirt",
+      baseStats: { moveSpeed: 18, pickupRange: 38 },
+      palettes: [
+        { k: "#6b1742", "1": "#ff5ca8", "2": "#db2777", w: "#ffffff", g: "#fde047" },
+        { k: "#0c4a6e", "1": "#38bdf8", "2": "#0284c7", w: "#ffffff", g: "#fde047" },
+        { k: "#581c87", "1": "#a855f7", "2": "#7e22ce", w: "#ffffff", g: "#fde047" },
+      ],
+    },
+    {
+      name: "タッセル道士スカート",
+      spriteId: "jiangshi_skirt",
+      baseStats: { moveSpeed: 20, pickupRange: 36 },
+      palettes: [
+        { k: "#0c4a6e", "1": "#0ea5e9", "2": "#1e293b", g: "#fde047", b: "#dc2626" },
+        { k: "#3b0764", "1": "#9333ea", "2": "#1e1b29", g: "#fde047", b: "#dc2626" },
+      ],
+    },
+    {
+      name: "装備ベルト＆タイトミニ",
+      spriteId: "police_skirt",
+      baseStats: { moveSpeed: 17, pickupRange: 40 },
+      palettes: [
+        { k: "#172554", "1": "#1d4ed8", "2": "#1e293b", g: "#fbbf24" },
+        { k: "#18181b", "1": "#27272a", "2": "#09090b", g: "#fbbf24" },
+      ],
+    },
   ],
 
   feet: [
@@ -1757,6 +1933,34 @@ const ITEM_TEMPLATES = {
         { k: "#831843", "1": "#ec4899", "2": "#be185d", w: "#ffffff" },
       ],
     },
+    {
+      name: "アイドル編み上げブーツ",
+      spriteId: "idol_boots",
+      baseStats: { moveSpeed: 23, dodge: 0.08 },
+      palettes: [
+        { k: "#6b1742", "1": "#ff5ca8", "2": "#db2777", w: "#ffffff" },
+        { k: "#0c4a6e", "1": "#38bdf8", "2": "#0284c7", w: "#ffffff" },
+        { k: "#581c87", "1": "#a855f7", "2": "#7e22ce", w: "#ffffff" },
+      ],
+    },
+    {
+      name: "道士シューズ＆白タイツ",
+      spriteId: "jiangshi_shoes",
+      baseStats: { moveSpeed: 23, dodge: 0.11 },
+      palettes: [
+        { k: "#0c4a6e", "1": "#0ea5e9", "2": "#1e293b", w: "#ffffff", g: "#fde047" },
+        { k: "#3b0764", "1": "#9333ea", "2": "#1e1b29", w: "#ffffff", g: "#fde047" },
+      ],
+    },
+    {
+      name: "ポリスタイツ＆ブーツ",
+      spriteId: "police_boots",
+      baseStats: { moveSpeed: 21, dodge: 0.08 },
+      palettes: [
+        { k: "#0f172a", "1": "#1d4ed8", "2": "#18181b" },
+        { k: "#0f172a", "1": "#27272a", "2": "#09090b" },
+      ],
+    },
   ],
 };
 
@@ -1857,6 +2061,134 @@ export function getUpgradeCost(item) {
   return Math.round(rar.sellBase * 1.4 * Math.pow(1.45, item.level || 0));
 }
 
+// 指定レアリティを Lv.0 → level まで強化するのに必要な累計ゴールド
+export function getTotalUpgradeInvestment(rarityId, level) {
+  const lv = Math.max(0, Math.floor(Number(level) || 0));
+  let total = 0;
+  for (let i = 0; i < lv; i++) {
+    total += getUpgradeCost({ rarity: rarityId, level: i });
+  }
+  return total;
+}
+
+// 強化引き継ぎ後の到達レベルを算出（移し替え方式・低レア→高レアは投資額換算で抜け道防止）
+export function getTransferResultLevel(fromItem, toItem) {
+  if (
+    !fromItem ||
+    !toItem ||
+    fromItem.id === toItem.id ||
+    fromItem.slot !== toItem.slot ||
+    fromItem.locked ||
+    (fromItem.level || 0) <= 0
+  ) {
+    return 0;
+  }
+  const fromLv = Math.floor(fromItem.level || 0);
+  const toLv = Math.floor(toItem.level || 0);
+  const fromRar = RARITIES[fromItem.rarity] || RARITIES.common;
+  const toRar = RARITIES[toItem.rarity] || RARITIES.common;
+
+  let convertedLv = 0;
+  if (fromRar.sellBase >= toRar.sellBase) {
+    convertedLv = fromLv;
+  } else {
+    const invested = getTotalUpgradeInvestment(fromItem.rarity, fromLv);
+    let spent = 0;
+    while (convertedLv < fromLv) {
+      const stepCost = getUpgradeCost({ rarity: toItem.rarity, level: convertedLv });
+      if (spent + stepCost > invested) break;
+      spent += stepCost;
+      convertedLv += 1;
+    }
+  }
+  return convertedLv > toLv ? convertedLv : 0;
+}
+
+// 所持ゴールド内で最大 maxSteps 段階の連続強化プランを算出
+export function getMultiUpgradePlan(item, gold, maxSteps = 5) {
+  const baseLv = Math.floor(item?.level || 0);
+  let remaining = Math.max(0, Math.floor(Number(gold) || 0));
+  let steps = 0;
+  let totalCost = 0;
+  while (steps < maxSteps) {
+    const cost = getUpgradeCost({ rarity: item?.rarity, level: baseLv + steps });
+    if (remaining < cost) break;
+    remaining -= cost;
+    totalCost += cost;
+    steps += 1;
+  }
+  return { steps, totalCost, targetLevel: baseLv + steps };
+}
+
+const RARITY_ORDER = ["common", "uncommon", "rare", "epic", "legendary"];
+
+export function getNextRarity(rarityId) {
+  const idx = RARITY_ORDER.indexOf(rarityId);
+  if (idx < 0 || idx >= RARITY_ORDER.length - 1) return null;
+  return RARITY_ORDER[idx + 1];
+}
+
+export function getSynthesizeCost(item) {
+  const nextId = getNextRarity(item?.rarity);
+  if (!nextId) return 0;
+  return Math.round(RARITIES[nextId].sellBase * 0.8);
+}
+
+// 仕立て（レアリティ昇格）に使える同名・同部位・同レアの未装備・未ロック素材一覧（強化値が低い順）
+export function getSynthesizeMaterials(item, inventory, equippedMap) {
+  if (!item || !Array.isArray(inventory) || !getNextRarity(item.rarity)) return [];
+  const equippedIdSet = new Set(Object.values(equippedMap || {}));
+  return inventory
+    .filter(
+      (c) =>
+        c &&
+        c.id !== item.id &&
+        c.slot === item.slot &&
+        c.name === item.name &&
+        c.rarity === item.rarity &&
+        !c.locked &&
+        !equippedIdSet.has(c.id)
+    )
+    .sort((a, b) => (a.level || 0) - (b.level || 0));
+}
+
+// 装備を1段階上のレアリティへ昇格（強化レベル・染色カラー・既存OP維持＋不足OP枠を追加抽選）
+export function applyItemSynthesize(item) {
+  const nextId = getNextRarity(item?.rarity);
+  if (!nextId) return false;
+  const oldRar = RARITIES[item.rarity] || RARITIES.common;
+  const newRar = RARITIES[nextId];
+  const ratio = newRar.mult / oldRar.mult;
+
+  const nextStats = {};
+  for (const [k, v] of Object.entries(item.baseStats || {})) {
+    if (item.slot === "weapon" && k === "critRate") {
+      nextStats[k] = v;
+    } else if (k === "critRate" || k === "dodge" || k === "attackSpeed") {
+      nextStats[k] = Number((v * Math.sqrt(ratio)).toFixed(3));
+    } else {
+      nextStats[k] = Math.max(1, Math.round(v * ratio));
+    }
+  }
+  item.baseStats = nextStats;
+
+  if (!Array.isArray(item.randomOps)) item.randomOps = [];
+  const usedKeys = new Set(item.randomOps.map((o) => o.key));
+  while (item.randomOps.length < newRar.opCount) {
+    const candidates = RANDOM_OP_POOL.filter((o) => !usedKeys.has(o.key));
+    if (!candidates.length) break;
+    const chosen = pickRandom(candidates);
+    usedKeys.add(chosen.key);
+    const rawVal = chosen.min + Math.random() * (chosen.max - chosen.min);
+    const val = chosen.max < 1 ? Number(rawVal.toFixed(3)) : Math.round(rawVal);
+    item.randomOps.push({ key: chosen.key, value: val });
+  }
+
+  delete item.pendingRandomOps;
+  item.rarity = nextId;
+  return true;
+}
+
 export function getSellPrice(item) {
   const rar = RARITIES[item.rarity] || RARITIES.common;
   return Math.round(rar.sellBase * (1 + (item.level || 0) * 0.35));
@@ -1867,10 +2199,42 @@ export function getRerollCost(item) {
   return Math.round(rar.sellBase * 1.15);
 }
 
-// Rare以上の装備のランダムOPを再抽選する（ハクスラ厳選機能）
-export function rerollRandomOps(item) {
+// 装備カラーカスタム（染色）用プリセット
+export const DYE_COLORS = [
+  { id: "cherry", name: "チェリーピンク", hex: "#ff5ca8" },
+  { id: "crimson", name: "クリムゾン", hex: "#dc2626" },
+  { id: "amber", name: "サンゴールド", hex: "#f59e0b" },
+  { id: "mint", name: "ミントグリーン", hex: "#34d399" },
+  { id: "sky", name: "スカイブルー", hex: "#38bdf8" },
+  { id: "navy", name: "ロイヤルネイビー", hex: "#1d4ed8" },
+  { id: "lavender", name: "ラベンダー", hex: "#a855f7" },
+  { id: "snow", name: "スノーホワイト", hex: "#f8fafc" },
+  { id: "midnight", name: "ミッドナイト", hex: "#2e283e" },
+];
+
+export function getDyeCost() {
+  return 40;
+}
+
+export function applyItemDye(item, hex) {
+  if (!item || !item.palette) return false;
+  if (!item.originalPalette) {
+    item.originalPalette = { ...item.palette };
+  }
+  if (!hex) {
+    item.palette = { ...item.originalPalette };
+    item.dyedHex = null;
+    return true;
+  }
+  item.palette = { ...item.originalPalette, "1": hex };
+  item.dyedHex = hex;
+  return true;
+}
+
+// Rare以上の装備のランダムOP候補を新規抽選して返す（変更前/変更後の比較選択用）
+export function rollCandidateRandomOps(item) {
   const rar = RARITIES[item.rarity] || RARITIES.common;
-  if (rar.opCount <= 0) return false;
+  if (rar.opCount <= 0) return null;
   const randomOps = [];
   const usedKeys = new Set();
   for (let i = 0; i < rar.opCount; i++) {
@@ -1882,7 +2246,14 @@ export function rerollRandomOps(item) {
     const val = chosen.max < 1 ? Number(rawVal.toFixed(3)) : Math.round(rawVal);
     randomOps.push({ key: chosen.key, value: val });
   }
-  item.randomOps = randomOps;
+  return randomOps;
+}
+
+// Rare以上の装備のランダムOPを再抽選する（ハクスラ厳選機能）
+export function rerollRandomOps(item) {
+  const nextOps = rollCandidateRandomOps(item);
+  if (!nextOps) return false;
+  item.randomOps = nextOps;
   return true;
 }
 

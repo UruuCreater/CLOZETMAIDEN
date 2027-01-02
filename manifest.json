@@ -1,0 +1,25 @@
+{
+  "name": "CLOZET MAIDEN - クロゼット・メイデン",
+  "short_name": "CLOZET MAIDEN",
+  "description": "着せ替え＆ハクスラ装備収集が楽しめる2D見下ろし型ローグライク・サバイバーブラウザゲーム",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1f172a",
+  "theme_color": "#2c213d",
+  "icons": [
+    {
+      "src": "assets/clozetmaiden.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/clozetmaiden_h.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

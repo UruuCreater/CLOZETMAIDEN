@@ -1,6 +1,6 @@
 // ステージ内限定の属性付与・同属性強化・合成属性システム
 
-import { sound } from "./audio.js";
+import { sound } from "./audio.js?v=0.2.0";
 
 // ==================== 基本4属性 ====================
 export const BASE_ELEMENTS = {
@@ -318,6 +318,25 @@ export class ElementSystem {
     } else {
       badge = curLv === 0 ? "NEW 属性付与" : `Lv.${curLv} → Lv.${nextLv} 強化`;
     }
+
+    // 合成レシピヒント（基本属性を取得した際に新しく解放される合成・究極覚醒を案内）
+    const hints = [];
+    if (!def.isFusion && !def.isUltimate && curLv === 0) {
+      const unlockedByThis = Object.values(FUSION_ELEMENTS).filter(
+        (f) =>
+          f.recipe.includes(def.id) &&
+          this.getLevel(f.id) === 0 &&
+          f.recipe.every((req) => req === def.id || this.getLevel(req) >= 1)
+      );
+      if (unlockedByThis.length > 0) {
+        hints.push(`✨ 合成解放: ${unlockedByThis.map((f) => `${f.icon}${f.name}`).join(" / ")}`);
+      }
+      const ownedBaseCount = Object.keys(BASE_ELEMENTS).filter((id) => this.getLevel(id) >= 1).length;
+      if (ownedBaseCount === Object.keys(BASE_ELEMENTS).length - 1 && !this.hasAnyUltimate()) {
+        hints.push("👑 取得で【全属性統合・究極覚醒】解放！");
+      }
+    }
+
     return {
       id: def.id,
       def,
@@ -328,6 +347,7 @@ export class ElementSystem {
       isUltimate: Boolean(def.isUltimate),
       title: def.isUltimate ? `${def.name} Lv.${nextLv}` : `${def.name}属性 Lv.${nextLv}`,
       badge,
+      hints,
       desc: def.desc(nextLv),
     };
   }
@@ -352,6 +372,7 @@ export class ElementSystem {
         const ang = aimAngle + offset;
         this.projectiles.push({
           kind: "wind",
+          sourceId: "wind",
           x: player.x + Math.cos(ang) * 18,
           y: player.y + Math.sin(ang) * 18,
           vx: Math.cos(ang) * (360 + windLv * 25),
@@ -398,6 +419,7 @@ export class ElementSystem {
         const ang = aimAngle + (i - (bolts - 1) / 2) * 0.34;
         this.projectiles.push({
           kind: "galebolt",
+          sourceId: "galebolt",
           x: player.x + Math.cos(ang) * 16,
           y: player.y + Math.sin(ang) * 16,
           vx: Math.cos(ang) * 450,
@@ -422,6 +444,7 @@ export class ElementSystem {
         const ang = aimAngle + (i - (count - 1) / 2) * 0.45;
         this.projectiles.push({
           kind: "aether",
+          sourceId: "genesis",
           x: player.x + Math.cos(ang) * 18,
           y: player.y + Math.sin(ang) * 18,
           vx: Math.cos(ang) * 340,
@@ -449,6 +472,7 @@ export class ElementSystem {
     if (fireLv > 0) {
       target.burnTimer = Math.max(target.burnTimer || 0, 2.5 + fireLv * 0.6);
       target.burnDps = Math.max(target.burnDps || 0, Math.round(atk * (0.28 + fireLv * 0.14)));
+      target.burnSource = "fire";
 
       if (this.internalCooldowns.fireBurst <= 0) {
         this.internalCooldowns.fireBurst = 0.14;
@@ -467,9 +491,10 @@ export class ElementSystem {
         for (const e of enemies) {
           if (e.dead || e === target) continue;
           if (Math.hypot(e.x - target.x, e.y - target.y) <= radius + e.radius) {
-            enemyMgr.damageEnemy(e, burstDmg, false, 0, 0);
+            enemyMgr.damageEnemy(e, burstDmg, false, 0, 0, null, "fire");
             e.burnTimer = Math.max(e.burnTimer || 0, 2.0);
             e.burnDps = Math.max(e.burnDps || 0, Math.round(atk * 0.24));
+            e.burnSource = "fire";
           }
         }
       }
@@ -499,7 +524,7 @@ export class ElementSystem {
           if (Math.hypot(e.x - target.x, e.y - target.y) <= radius + e.radius) {
             e.slowTimer = Math.max(e.slowTimer || 0, 2.0 + waterLv * 0.4);
             e.slowPower = Math.max(e.slowPower || 0, Math.min(0.55, 0.25 + waterLv * 0.08));
-            enemyMgr.damageEnemy(e, splashDmg, false, 0, 0);
+            enemyMgr.damageEnemy(e, splashDmg, false, 0, 0, null, "water");
           }
         }
       }
@@ -537,7 +562,7 @@ export class ElementSystem {
         if (!next) break;
         visited.add(next);
         points.push({ x: next.x, y: next.y });
-        enemyMgr.damageEnemy(next, chainDmg, false, 0, 0);
+        enemyMgr.damageEnemy(next, chainDmg, false, 0, 0, null, "thunder");
         prev = next;
       }
 
@@ -569,6 +594,7 @@ export class ElementSystem {
           const ang = baseAng + (Math.PI * 2 * s) / shards;
           this.projectiles.push({
             kind: "ice_shard",
+            sourceId: "ice",
             x: target.x,
             y: target.y,
             vx: Math.cos(ang) * 290,
@@ -637,7 +663,7 @@ export class ElementSystem {
         const d = Math.hypot(e.x - target.x, e.y - target.y);
         if (d <= radius + e.radius) {
           const ang = Math.atan2(e.y - target.y, e.x - target.x);
-          enemyMgr.damageEnemy(e, dmg, true, Math.cos(ang) * 185, Math.sin(ang) * 185);
+          enemyMgr.damageEnemy(e, dmg, true, Math.cos(ang) * 185, Math.sin(ang) * 185, null, "plasma");
         }
       }
     }
@@ -657,7 +683,7 @@ export class ElementSystem {
       for (const e of nearby) {
         e.slowTimer = Math.max(e.slowTimer || 0, 2.2);
         e.slowPower = Math.max(e.slowPower || 0, 0.35);
-        enemyMgr.damageEnemy(e, dmg, true, 0, 0);
+        enemyMgr.damageEnemy(e, dmg, true, 0, 0, null, "tempest");
         this.vfx.push({
           type: "sky_bolt",
           x: e.x,
@@ -696,7 +722,7 @@ export class ElementSystem {
           if (e.dead) continue;
           if (Math.hypot(e.x - tx, e.y - ty) <= radius + e.radius) {
             const ang = Math.atan2(e.y - ty, e.x - tx);
-            enemyMgr.damageEnemy(e, dmg, true, Math.cos(ang) * 140, Math.sin(ang) * 140, "#c4b5fd");
+            enemyMgr.damageEnemy(e, dmg, true, Math.cos(ang) * 140, Math.sin(ang) * 140, "#c4b5fd", "astral");
           }
         }
       }
@@ -749,7 +775,7 @@ export class ElementSystem {
           for (const e of enemies) {
             if (e.dead) continue;
             if (Math.hypot(e.x - sx, e.y - sy) <= 22 + e.radius) {
-              enemyMgr.damageEnemy(e, hitDmg, false, Math.cos(ang) * 95, Math.sin(ang) * 95, "#fde047");
+              enemyMgr.damageEnemy(e, hitDmg, false, Math.cos(ang) * 95, Math.sin(ang) * 95, "#fde047", "astral");
             }
           }
         }
@@ -792,7 +818,7 @@ export class ElementSystem {
             const ang = Math.atan2(e.y - player.y, e.x - player.x);
             e.vulnTimer = Math.max(e.vulnTimer || 0, 3.0);
             e.vulnMult = Math.max(e.vulnMult || 1, 1.35 + genesisLv * 0.08);
-            enemyMgr.damageEnemy(e, dmg, true, Math.cos(ang) * 160, Math.sin(ang) * 160, "#fef08a");
+            enemyMgr.damageEnemy(e, dmg, true, Math.cos(ang) * 160, Math.sin(ang) * 160, "#fef08a", "genesis");
           }
         }
       }
@@ -836,7 +862,8 @@ export class ElementSystem {
             Boolean(p.homing),
             Math.cos(ang) * p.knockback,
             Math.sin(ang) * p.knockback,
-            p.homing ? "#fef08a" : null
+            p.homing ? "#fef08a" : null,
+            p.sourceId || "weapon"
           );
           if (p.applyFreeze && !e.isBoss) {
             e.freezeTimer = Math.max(e.freezeTimer || 0, p.applyFreeze);
@@ -875,6 +902,7 @@ export class ElementSystem {
             // 全状態異常を暴走付与
             e.burnTimer = Math.max(e.burnTimer || 0, 2.2);
             e.burnDps = Math.max(e.burnDps || 0, bh.tickDmg);
+            e.burnSource = "chaos";
             e.slowTimer = Math.max(e.slowTimer || 0, 2.0);
             e.slowPower = Math.max(e.slowPower || 0, 0.45);
             e.vulnTimer = Math.max(e.vulnTimer || 0, 2.4);
@@ -882,7 +910,7 @@ export class ElementSystem {
             if (!e.isBoss && Math.random() < 0.28) {
               e.freezeTimer = Math.max(e.freezeTimer || 0, 0.8);
             }
-            enemyMgr.damageEnemy(e, bh.tickDmg, false, 0, 0, "#e879f9");
+            enemyMgr.damageEnemy(e, bh.tickDmg, false, 0, 0, "#e879f9", "chaos");
           }
         }
       }
@@ -904,7 +932,7 @@ export class ElementSystem {
           if (e.dead) continue;
           if (Math.hypot(e.x - bh.x, e.y - bh.y) <= bh.radius * 1.25 + e.radius) {
             const ang = Math.atan2(e.y - bh.y, e.x - bh.x);
-            enemyMgr.damageEnemy(e, bh.burstDmg, true, Math.cos(ang) * 210, Math.sin(ang) * 210, "#e879f9");
+            enemyMgr.damageEnemy(e, bh.burstDmg, true, Math.cos(ang) * 210, Math.sin(ang) * 210, "#e879f9", "chaos");
           }
         }
         this.blackHoles.splice(i, 1);
@@ -929,9 +957,10 @@ export class ElementSystem {
           const d = Math.hypot(dx, dy);
           if (d <= t.radius + e.radius) {
             // 竜巻中心へ軽く吸い込みながら炎上＆ダメージ
-            enemyMgr.damageEnemy(e, t.dmg, false, (dx / (d || 1)) * 55, (dy / (d || 1)) * 55);
+            enemyMgr.damageEnemy(e, t.dmg, false, (dx / (d || 1)) * 55, (dy / (d || 1)) * 55, null, "blazestorm");
             e.burnTimer = Math.max(e.burnTimer || 0, 2.0);
             e.burnDps = Math.max(e.burnDps || 0, Math.round(t.dmg * 0.7));
+            e.burnSource = "blazestorm";
           }
         }
       }
@@ -952,7 +981,7 @@ export class ElementSystem {
           if (Math.hypot(e.x - c.x, e.y - c.y) <= c.radius + e.radius) {
             e.vulnTimer = Math.max(e.vulnTimer || 0, 1.5);
             e.vulnMult = Math.max(e.vulnMult || 1, 1 + c.vulnBonus);
-            enemyMgr.damageEnemy(e, tickDmg, false, 0, 0);
+            enemyMgr.damageEnemy(e, tickDmg, false, 0, 0, null, "steam");
           }
         }
       }

@@ -985,6 +985,9 @@ const PNG_LAYER_MANIFEST = {
     miko_ribbon: { file: "head_miko_ribbon.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     china_buns: { file: "head_china_buns.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     cheer_ribbon: { file: "head_cheer_ribbon.png", baseHex: "#ef4444", targetHueRange: [338, 18] },
+    idol_crown: { file: "head_idol_crown.png", baseHex: "#ff5ca8", targetHueRange: [305, 12] },
+    jiangshi_hat: { file: "head_jiangshi_hat.png", baseHex: "#252c48", keepLowSat: true },
+    police_cap: { file: "head_police_cap.png", baseHex: "#1d4ed8", targetHueRange: [195, 255] },
   },
   body: {
     tunic: { file: "body_tunic.png", baseHex: "#34d399", targetHueRange: [115, 195] },
@@ -1012,6 +1015,9 @@ const PNG_LAYER_MANIFEST = {
     miko_top: { file: "body_miko_top.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     china_top: { file: "body_china_top.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     cheer_top: { file: "body_cheer_top.png", baseHex: "#ef4444", targetHueRange: [338, 18] },
+    idol_top: { file: "body_idol_top.png", baseHex: "#ff5ca8", targetHueRange: [305, 12] },
+    jiangshi_coat: { file: "body_jiangshi_coat.png", baseHex: "#0ea5e9", targetHueRange: [175, 245] },
+    police_shirt: { file: "body_police_shirt.png", baseHex: "#1d4ed8", targetHueRange: [195, 255] },
   },
   arms: {
     gloves: { file: "arms_gloves.png", baseHex: "#b45309", targetHueRange: [10, 52] },
@@ -1036,6 +1042,9 @@ const PNG_LAYER_MANIFEST = {
     miko_cuffs: { file: "arms_miko_cuffs.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     china_cuffs: { file: "arms_china_cuffs.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     cheer_bands: { file: "arms_cheer_bands.png", baseHex: "#ef4444", targetHueRange: [338, 18] },
+    idol_bands: { file: "arms_idol_bands.png", baseHex: "#ff5ca8", targetHueRange: [305, 12] },
+    jiangshi_sleeves: { file: "arms_jiangshi_sleeves.png", baseHex: "#0ea5e9", targetHueRange: [175, 245] },
+    police_gloves: { file: "arms_police_gloves.png", baseHex: "#27272a", keepLowSat: true },
   },
   waist: {
     skirt_pleated: { file: "waist_skirt_pleated.png", baseHex: "#f43f5e", targetHueRange: [320, 15] },
@@ -1062,6 +1071,9 @@ const PNG_LAYER_MANIFEST = {
     miko_hakama: { file: "waist_miko_hakama.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     china_skirt: { file: "waist_china_skirt.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     cheer_skirt: { file: "waist_cheer_skirt.png", baseHex: "#ef4444", targetHueRange: [338, 18] },
+    idol_skirt: { file: "waist_idol_skirt.png", baseHex: "#ff5ca8", targetHueRange: [305, 12] },
+    jiangshi_skirt: { file: "waist_jiangshi_skirt.png", baseHex: "#0ea5e9", targetHueRange: [175, 245] },
+    police_skirt: { file: "waist_police_skirt.png", baseHex: "#1d4ed8", targetHueRange: [195, 255] },
   },
   feet: {
     boots: { file: "feet_boots.png", baseHex: "#9a4a24", targetHueRange: [8, 45] },
@@ -1088,6 +1100,9 @@ const PNG_LAYER_MANIFEST = {
     miko_boots: { file: "feet_miko_boots.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     china_shoes: { file: "feet_china_shoes.png", baseHex: "#dc2626", targetHueRange: [338, 18] },
     cheer_sneakers: { file: "feet_cheer_sneakers.png", baseHex: "#ef4444", targetHueRange: [338, 18] },
+    idol_boots: { file: "feet_idol_boots.png", baseHex: "#ff5ca8", targetHueRange: [305, 12] },
+    jiangshi_shoes: { file: "feet_jiangshi_shoes.png", baseHex: "#0ea5e9", targetHueRange: [175, 245] },
+    police_boots: { file: "feet_police_boots.png", baseHex: "#27272a", keepLowSat: true },
   },
   weapon: {
     dagger: { file: "weapon_dagger.png", baseHex: "#dbeafe", mode: "blade" },
@@ -1119,6 +1134,12 @@ const PNG_LAYER_MANIFEST = {
   },
   item: {
     chest: { file: "item_chest.png", size: 64 },
+    heal: { file: "item_heal.png", size: 64 },
+    magnet: { file: "item_magnet.png", size: 64 },
+    prop_meadow: { file: "prop_meadow.png", size: 64 },
+    prop_forest: { file: "prop_forest.png", size: 64 },
+    prop_cave: { file: "prop_cave.png", size: 64 },
+    prop_astral: { file: "prop_astral.png", size: 64 },
   },
 };
 
@@ -1146,6 +1167,7 @@ const HAIR_HSV_PROFILES = {
 const pngAssets = {
   loaded: false,
   loading: false,
+  version: 0,
   images: new Map(), // key: "base" or "slot:spriteId" -> HTMLImageElement
   listeners: new Set(),
 };
@@ -1153,58 +1175,110 @@ const pngAssets = {
 const recoloredBaseCache = new Map(); // hairThemeId -> HTMLCanvasElement (128x160)
 const recoloredLayerCache = new Map(); // "slot:spriteId:hex" -> HTMLCanvasElement (128x160)
 
-export function onSpritesAssetsReady(cb) {
+function notifySpriteListeners() {
+  for (const cb of pngAssets.listeners) {
+    try {
+      cb();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+}
+
+export function onSpritesAssetsReady(cb, priorityKeys = null) {
   if (pngAssets.loaded) {
     cb();
     return () => {};
   }
   pngAssets.listeners.add(cb);
-  ensurePngAssetsLoading();
+  ensurePngAssetsLoading(priorityKeys);
   return () => pngAssets.listeners.delete(cb);
 }
 
-function ensurePngAssetsLoading() {
-  if (pngAssets.loading || pngAssets.loaded || typeof Image === "undefined") return;
-  pngAssets.loading = true;
-
-  const entries = [["base", PNG_SPRITE_BASE_PATH + PNG_LAYER_MANIFEST.base.file]];
-  for (const slot of ["face", "head", "body", "arms", "waist", "feet", "weapon", "enemy", "item"]) {
-    for (const [spriteId, def] of Object.entries(PNG_LAYER_MANIFEST[slot] || {})) {
-      entries.push([`${slot}:${spriteId}`, PNG_SPRITE_BASE_PATH + def.file]);
-    }
-  }
-
-  let remaining = entries.length;
-  const finishOne = () => {
-    remaining -= 1;
-    if (remaining <= 0) {
-      pngAssets.loaded = true;
-      pngAssets.loading = false;
-      itemIconCache.clear();
-      enemyCache.clear();
-      chestCanvasCache = null;
-      for (const cb of pngAssets.listeners) {
-        try {
-          cb();
-        } catch (err) {
-          console.error(err);
-        }
-      }
-    }
-  };
-
-  for (const [key, src] of entries) {
+function loadSpriteEntry(key, src) {
+  return new Promise((resolve) => {
     const img = new Image();
     img.decoding = "async";
     img.onload = () => {
       pngAssets.images.set(key, img);
-      finishOne();
+      resolve({ key, ok: true });
     };
     img.onerror = () => {
-      finishOne();
+      resolve({ key, ok: false });
     };
     img.src = src;
+  });
+}
+
+function ensurePngAssetsLoading(priorityKeys = null) {
+  if (pngAssets.loading || pngAssets.loaded || typeof Image === "undefined") return;
+  pngAssets.loading = true;
+
+  const pSet = priorityKeys ? new Set(priorityKeys) : new Set();
+  const phase1 = [["base", PNG_SPRITE_BASE_PATH + PNG_LAYER_MANIFEST.base.file]];
+  const phase2Enemies = [];
+  const phase2Others = [];
+
+  for (const slot of ["face", "head", "body", "arms", "waist", "feet", "weapon", "enemy", "item"]) {
+    for (const [spriteId, def] of Object.entries(PNG_LAYER_MANIFEST[slot] || {})) {
+      const key = `${slot}:${spriteId}`;
+      const pair = [key, PNG_SPRITE_BASE_PATH + def.file];
+      if (slot === "face" || slot === "item" || pSet.has(key)) {
+        phase1.push(pair);
+      } else if (slot === "enemy") {
+        phase2Enemies.push(pair);
+      } else {
+        phase2Others.push(pair);
+      }
+    }
   }
+
+  const phase2Queue = [...phase2Enemies, ...phase2Others];
+  const finishAll = () => {
+    pngAssets.loaded = true;
+    pngAssets.loading = false;
+    pngAssets.version += 1;
+    itemIconCache.clear();
+    enemyCache.clear();
+    chestCanvasCache = null;
+    notifySpriteListeners();
+  };
+
+  // フェーズ1: 素体・表情・アイテム・現在装備＆所持中装備を最優先ロード
+  Promise.all(phase1.map(([k, src]) => loadSpriteEntry(k, src))).then(() => {
+    pngAssets.version += 1;
+    itemIconCache.clear();
+    chestCanvasCache = null;
+    notifySpriteListeners();
+
+    if (phase2Queue.length === 0) {
+      finishAll();
+      return;
+    }
+
+    // フェーズ2: 敵→未所持衣装の順で同時最大8並列バックグラウンド読み込み
+    const MAX_CONCURRENT = 8;
+    let cursor = 0;
+    let enemyRemaining = phase2Enemies.length;
+    const workerCount = Math.min(MAX_CONCURRENT, phase2Queue.length);
+
+    const runWorker = async () => {
+      while (cursor < phase2Queue.length) {
+        const [k, src] = phase2Queue[cursor++];
+        await loadSpriteEntry(k, src);
+        if (k.startsWith("enemy:")) {
+          enemyRemaining -= 1;
+          if (enemyRemaining === 0) {
+            pngAssets.version += 1;
+            enemyCache.clear();
+            notifySpriteListeners();
+          }
+        }
+      }
+    };
+
+    Promise.all(Array.from({ length: workerCount }, () => runWorker())).then(finishAll);
+  });
 }
 
 function hexToRgb(hex) {
@@ -1575,8 +1649,8 @@ export class CharacterSpriteCache {
     this.lastEquipped = equippedItems;
     this.lastHairTheme = hairThemeId;
 
-    const basePng = pngAssets.loaded ? getRecoloredBaseCanvas(hairThemeId) : null;
-    const pngFlag = basePng ? "png" : "legacy";
+    const basePng = getRecoloredBaseCanvas(hairThemeId);
+    const pngFlag = basePng ? `png_v${pngAssets.version}` : "legacy";
     const key =
       pngFlag +
       "::" +
@@ -1603,7 +1677,7 @@ export class CharacterSpriteCache {
     wctx.clearRect(0, 0, WEAPON_SPRITE_SIZE, WEAPON_SPRITE_SIZE);
     wctx.imageSmoothingEnabled = false;
     const weapon = equippedItems.weapon;
-    const weaponPng = pngAssets.loaded ? getWeaponPngCanvas(weapon) : null;
+    const weaponPng = getWeaponPngCanvas(weapon);
     if (weaponPng) {
       wctx.drawImage(weaponPng, 0, 0, WEAPON_SPRITE_SIZE, WEAPON_SPRITE_SIZE);
     } else if (weapon && weapon.spriteId && WEAPON_MAPS[weapon.spriteId]) {
@@ -1967,8 +2041,8 @@ export class CharacterSpriteCache {
 const enemyCache = new Map();
 let chestCanvasCache = null;
 
-export function isEnemyPngReady() {
-  return pngAssets.loaded && pngAssets.images.has("enemy:slime");
+export function isEnemyPngReady(kind = "slime") {
+  return pngAssets.images.has(`enemy:${kind}`);
 }
 
 function getRecoloredEnemyBase(kind, variant) {
@@ -2043,11 +2117,29 @@ function getRecoloredEnemyBase(kind, variant) {
   return canvas;
 }
 
-export function getEnemySprite(kind, variant, frameIndex) {
+function getOrCreateFlashCanvas(baseCanvas, flashKey) {
+  if (enemyCache.has(flashKey)) return enemyCache.get(flashKey);
+  const w = baseCanvas.width;
+  const h = baseCanvas.height;
+  const fc = createCanvas(w, h);
+  const fctx = fc.getContext("2d");
+  fctx.drawImage(baseCanvas, 0, 0, w, h);
+  fctx.globalCompositeOperation = "source-atop";
+  fctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+  fctx.fillRect(0, 0, w, h);
+  fctx.globalCompositeOperation = "source-over";
+  enemyCache.set(flashKey, fc);
+  return fc;
+}
+
+export function getEnemySprite(kind, variant, frameIndex, flash = false) {
   const f = frameIndex % 2;
-  const pngReady = pngAssets.loaded && pngAssets.images.has(`enemy:${kind}`);
+  const pngReady = pngAssets.images.has(`enemy:${kind}`);
   const key = `${pngReady ? "png" : "map"}:${kind}:${variant}:${f}`;
-  if (enemyCache.has(key)) return enemyCache.get(key);
+  if (enemyCache.has(key)) {
+    const cached = enemyCache.get(key);
+    return flash ? getOrCreateFlashCanvas(cached, `${key}:flash`) : cached;
+  }
 
   if (pngReady) {
     const def = PNG_LAYER_MANIFEST.enemy[kind];
@@ -2094,7 +2186,7 @@ export function getEnemySprite(kind, variant, frameIndex) {
     }
 
     enemyCache.set(key, canvas);
-    return canvas;
+    return flash ? getOrCreateFlashCanvas(canvas, `${key}:flash`) : canvas;
   }
 
   const def = ENEMY_SPRITES[kind];
@@ -2105,12 +2197,12 @@ export function getEnemySprite(kind, variant, frameIndex) {
   const ctx = canvas.getContext("2d");
   drawPixelMap(ctx, map, pal);
   enemyCache.set(key, canvas);
-  return canvas;
+  return flash ? getOrCreateFlashCanvas(canvas, `${key}:flash`) : canvas;
 }
 
 export function getChestSprite() {
   if (!chestCanvasCache) {
-    const chestImg = pngAssets.loaded ? pngAssets.images.get("item:chest") : null;
+    const chestImg = pngAssets.images.get("item:chest");
     if (chestImg) {
       chestCanvasCache = chestImg;
     } else {
@@ -2121,6 +2213,14 @@ export function getChestSprite() {
   return chestCanvasCache;
 }
 
+export function getPickupSprite(type) {
+  return pngAssets.images.get(`item:${type}`) || null;
+}
+
+export function getPropSprite(theme = "meadow") {
+  return pngAssets.images.get(`item:prop_${theme || "meadow"}`) || null;
+}
+
 // 装備カード用ドット絵アイコン（PNGレイヤー優先・バウンディングボックス中央配置キャッシュ）
 const itemIconCache = new Map();
 
@@ -2129,7 +2229,7 @@ export function getItemIconDataUrl(item) {
 
   const pal = item.palette || {};
   const isWeapon = item.slot === "weapon";
-  const pngSrc = pngAssets.loaded ? (isWeapon ? getWeaponPngCanvas(item) : getArmorPngCanvas(item.slot, item)) : null;
+  const pngSrc = isWeapon ? getWeaponPngCanvas(item) : getArmorPngCanvas(item.slot, item);
   const key = `${pngSrc ? "png" : "map"}:${item.slot}:${item.spriteId}:${JSON.stringify(pal)}`;
   if (itemIconCache.has(key)) return itemIconCache.get(key);
 

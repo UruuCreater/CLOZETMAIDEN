@@ -42,7 +42,7 @@ export const STAGES = [
       epic: 5,
       legendary: 1,
     },
-    dropSeries: ["adventurer", "casual", "ranger", "sailor", "cafe", "swim", "cheer"],
+    dropSeries: ["adventurer", "casual", "ranger", "sailor", "cafe", "swim", "cheer", "idol"],
     dropWeapons: ["dagger", "sword", "spear", "heart_dagger", "candy_hammer"],
   },
   {
@@ -86,7 +86,7 @@ export const STAGES = [
       epic: 12,
       legendary: 4,
     },
-    dropSeries: ["maid", "kunoichi", "witch", "miko", "china", "bath"],
+    dropSeries: ["maid", "kunoichi", "witch", "miko", "china", "bath", "jiangshi"],
     dropWeapons: ["greatsword", "staff", "kunai", "sakura_katana", "dragon_guandao", "onusa_wand"],
   },
   {
@@ -130,7 +130,7 @@ export const STAGES = [
       epic: 24,
       legendary: 10,
     },
-    dropSeries: ["knight", "cyber", "military", "pirate", "goth", "camisole"],
+    dropSeries: ["knight", "cyber", "military", "pirate", "goth", "camisole", "police"],
     dropWeapons: ["dagger", "sword", "greatsword", "parasol_lance", "devil_scythe"],
   },
   {
@@ -186,3 +186,43 @@ export const STAGES = [
     dropWeapons: ["spear", "staff", "angel_rapier", "heart_scepter"],
   },
 ];
+
+// ハードモード補正を適用した派生ステージ定義を返す
+export function buildEffectiveStage(baseStage, hardMode = false) {
+  if (!hardMode || !baseStage) return baseStage;
+  const scaleBoss = (b) =>
+    b
+      ? {
+          ...b,
+          name: `🔥 ${b.name}`,
+          hp: Math.round(b.hp * 1.65),
+          atk: Math.round(b.atk * 1.35),
+          speed: Math.round(b.speed * 1.12),
+          goldReward: Math.round(b.goldReward * 1.6),
+        }
+      : b;
+  const rw = baseStage.rarityWeights || {};
+  return {
+    ...baseStage,
+    isHard: true,
+    name: `🔥 [HARD] ${baseStage.name}`,
+    shortName: `🔥 ${baseStage.shortName}`,
+    stagePower: Number((baseStage.stagePower + 0.35).toFixed(2)),
+    hardHpMult: 1.65,
+    hardAtkMult: 1.35,
+    hardSpeedMult: 1.12,
+    hardGoldMult: 1.6,
+    spawnIntervalBase: Number((baseStage.spawnIntervalBase / 1.2).toFixed(2)),
+    spawnIntervalMin: Number((baseStage.spawnIntervalMin / 1.2).toFixed(2)),
+    maxEnemies: Math.round(baseStage.maxEnemies * 1.2),
+    boss: scaleBoss(baseStage.boss),
+    bossPool: Array.isArray(baseStage.bossPool) ? baseStage.bossPool.map(scaleBoss) : undefined,
+    rarityWeights: {
+      common: Math.round((rw.common || 0) * 0.5),
+      uncommon: Math.round(rw.uncommon || 0),
+      rare: Math.round((rw.rare || 0) * 1.2),
+      epic: Math.round((rw.epic || 0) * 1.8),
+      legendary: Math.round((rw.legendary || 0) * 1.8),
+    },
+  };
+}

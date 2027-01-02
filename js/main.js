@@ -1,6 +1,6 @@
 // メインループ・状態管理（CAMP / BATTLE / LEVELUP / RESULT）・入力（キーボード＋バーチャルジョイスティック）
 
-import { CharacterSpriteCache, onSpritesAssetsReady } from "./sprites.js";
+import { CharacterSpriteCache, onSpritesAssetsReady, HAIR_THEMES } from "./sprites.js?v=0.2.0";
 import {
   SLOTS,
   EQUIPMENT_SERIES,
@@ -9,26 +9,35 @@ import {
   cleanupLegacyDefaultArmor,
   getItemCodexKey,
   getItemCodexCatalog,
+  getItemSeries,
   getActiveSeriesBonuses,
   getUpgradeCost,
+  getTransferResultLevel,
+  getMultiUpgradePlan,
+  getNextRarity,
+  getSynthesizeCost,
+  getSynthesizeMaterials,
+  applyItemSynthesize,
   getSellPrice,
   getRerollCost,
-  rerollRandomOps,
+  getDyeCost,
+  applyItemDye,
+  rollCandidateRandomOps,
   rollLootItem,
   rollShopBoxItem,
   RARITIES,
   WEAPON_TYPES,
-} from "./items.js";
-import { Player, LEVELUP_UPGRADES } from "./player.js";
-import { EnemyManager } from "./enemy.js";
-import { ElementSystem } from "./elements.js";
-import { STAGES } from "./stages.js";
-import { sound } from "./audio.js";
-import { loadSaveData, saveGameData, clearSaveData, exportSaveDataJson, parseAndValidateSaveData } from "./storage.js";
-import { GameUI, ACHIEVEMENTS, isAchievementUnlocked, getActiveAchievementPassives } from "./ui.js";
+} from "./items.js?v=0.2.0";
+import { Player, LEVELUP_UPGRADES } from "./player.js?v=0.2.0";
+import { EnemyManager } from "./enemy.js?v=0.2.0";
+import { ElementSystem } from "./elements.js?v=0.2.0";
+import { STAGES, buildEffectiveStage } from "./stages.js?v=0.2.0";
+import { sound, getBattleBgmTrack } from "./audio.js?v=0.2.0";
+import { loadSaveData, saveGameData, clearSaveData, exportSaveDataJson, parseAndValidateSaveData } from "./storage.js?v=0.2.0";
+import { GameUI, ACHIEVEMENTS, isAchievementUnlocked, getActiveAchievementPassives } from "./ui.js?v=0.2.0";
 
 // ==================== アプリバージョン＆デバッグモード設定 ====================
-export const APP_VERSION = "v1.0.0";
+export const APP_VERSION = "v0.2.0";
 // 通常公開時は無効。URL末尾に ?debug=1 を付けてアクセスした場合のみデバッグ試着を有効化
 export const DEBUG_MODE_ENABLED = new URLSearchParams(window.location.search).get("debug") === "1";
 
@@ -45,6 +54,7 @@ let debugActive = false;
 let debugState = null;
 let debugSeriesColorIdx = 0;
 let currentStageIndex = 0;
+let currentBattleStage = STAGES[0];
 
 const spriteCache = new CharacterSpriteCache();
 let player = null;
@@ -52,6 +62,8 @@ let enemyMgr = null;
 let elementSys = null;
 let pendingLevelUps = 0;
 let pendingElementUps = 0;
+let levelUpRerolls = 3;
+let elementRerolls = 2;
 let battleElapsed = 0;
 let victoryDelayTimer = -1;
 let screenShake = 0;
@@ -94,6 +106,10 @@ function initAppState() {
     appState = {
       gold: loaded.gold ?? 50,
       unlockedStageIndex: Math.min(STAGES.length - 1, loaded.unlockedStageIndex ?? 0),
+      lastStageIndex: Math.min(
+        STAGES.length - 1,
+        Math.min(loaded.unlockedStageIndex ?? 0, loaded.lastStageIndex ?? loaded.unlockedStageIndex ?? 0)
+      ),
       clearedStages: Array.isArray(loaded.clearedStages) ? loaded.clearedStages : [],
       equipped: loaded.equipped || {},
       inventory: loaded.inventory || [],
@@ -130,6 +146,9 @@ function initAppState() {
       bgmEnabled: loaded.bgmEnabled ?? true,
       bgmVolume: typeof loaded.bgmVolume === "number" && Number.isFinite(loaded.bgmVolume) ? Math.max(0, Math.min(1, loaded.bgmVolume)) : 1,
       seVolume: typeof loaded.seVolume === "number" && Number.isFinite(loaded.seVolume) ? Math.max(0, Math.min(1, loaded.seVolume)) : 1,
+      showReachCircle: loaded.showReachCircle ?? true,
+      hardMode: Boolean(loaded.hardMode),
+      clearedHardStages: Array.isArray(loaded.clearedHardStages) ? loaded.clearedHardStages : [],
     };
     const cleanedLegacy = cleanupLegacyDefaultArmor(appState);
     const invIds = new Set(appState.inventory.map((i) => i.id));
@@ -161,6 +180,7 @@ function initAppState() {
     appState = {
       gold: 60,
       unlockedStageIndex: 0,
+      lastStageIndex: 0,
       clearedStages: [],
       equipped: starter.equipped,
       inventory: starter.inventory,
@@ -193,6 +213,9 @@ function initAppState() {
       bgmEnabled: true,
       bgmVolume: 1,
       seVolume: 1,
+      showReachCircle: true,
+      hardMode: false,
+      clearedHardStages: [],
     };
     registerDiscoveredItems(appState, appState.inventory);
   }
@@ -269,7 +292,11 @@ function normalizeLayeredMap(raw) {
     if (v === "__hide__" && slot !== "weapon") {
       out[slot] = "__hide__";
     } else if (v && typeof v === "object" && typeof v.key === "string") {
-      out[slot] = { key: v.key, paletteIndex: Number(v.paletteIndex) || 0 };
+      const dyedHex =
+        typeof v.dyedHex === "string" && /^#[0-9a-fA-F]{6}$/.test(v.dyedHex) ? v.dyedHex : null;
+      out[slot] = dyedHex
+        ? { key: v.key, paletteIndex: Number(v.paletteIndex) || 0, dyedHex }
+        : { key: v.key, paletteIndex: Number(v.paletteIndex) || 0 };
     }
   }
   return out;
@@ -305,12 +332,13 @@ function getVisualItemsMap(state = getActiveState()) {
       if (entry) {
         const pals = entry.palettes && entry.palettes.length > 0 ? entry.palettes : [entry.palette];
         const pal = pals[(setting.paletteIndex || 0) % pals.length] || entry.palette;
+        const resolvedPal = setting.dyedHex ? { ...pal, "1": setting.dyedHex } : { ...pal };
         visual[slot] = {
           slot,
           name: entry.name,
           spriteId: entry.spriteId,
           weaponType: entry.weaponType || null,
-          palette: { ...pal },
+          palette: resolvedPal,
         };
       }
     }
@@ -365,10 +393,23 @@ function syncAchievementCareerFlags() {
   return changed;
 }
 
+let lastSaveWarnAt = 0;
+
+function saveWithWarning(state) {
+  const res = saveGameData(state);
+  if (!res?.ok) {
+    const now = Date.now();
+    if (now - lastSaveWarnAt > 5000) {
+      lastSaveWarnAt = now;
+      ui?.showGlobalToast?.("⚠️ セーブに失敗しました（容量超過またはプライベートモード）", "error");
+    }
+  }
+}
+
 function persist() {
   if (DEBUG_MODE_ENABLED && debugActive) return;
   syncAchievementCareerFlags();
-  saveGameData(appState);
+  saveWithWarning(appState);
 }
 
 // ==================== UI初期化＆コールバック ====================
@@ -456,16 +497,237 @@ const ui = new GameUI({
     persist();
     renderActiveCamp();
   },
-  onRerollItem: (itemId) => {
+  onUpgradeItemMulti: (itemId, maxSteps = 5) => {
     if (DEBUG_MODE_ENABLED && debugActive) return;
     const item = appState.inventory.find((i) => i.id === itemId);
     if (!item) return;
+    const plan = getMultiUpgradePlan(item, appState.gold, maxSteps);
+    if (plan.steps <= 0) return;
+    appState.gold -= plan.totalCost;
+    item.level = (item.level || 0) + plan.steps;
+    appState.career.maxUpgrade = Math.max(appState.career.maxUpgrade || 0, item.level);
+    appState.career.totalUpgrades = (appState.career.totalUpgrades || 0) + plan.steps;
+    sound.playUpgrade();
+    persist();
+    renderActiveCamp();
+    ui.showGlobalToast(`🔨 ${item.name} を +${item.level} まで連続強化しました！`);
+  },
+  onTransferUpgrade: (fromItemId, toItemId) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const fromItem = appState.inventory.find((i) => i.id === fromItemId);
+    const toItem = appState.inventory.find((i) => i.id === toItemId);
+    const nextLv = getTransferResultLevel(fromItem, toItem);
+    if (!fromItem || !toItem || nextLv <= 0) return;
+    const fromLv = fromItem.level || 0;
+    const toLv = toItem.level || 0;
+    ui.openConfirmModal({
+      title: "🔁 強化引き継ぎの確認",
+      message: `${fromItem.name}（+${fromLv}）の強化値を ${toItem.name}（+${toLv} → +${nextLv}）へ引き継ぎますか？`,
+      note: "※ 元装備は消滅せず +0 で残ります。手数料は無料（0 G）です。",
+      confirmLabel: `🔁 +${nextLv} へ引き継ぐ`,
+      onConfirm: () => {
+        const latestNextLv = getTransferResultLevel(fromItem, toItem);
+        if (latestNextLv <= 0) return;
+        toItem.level = latestNextLv;
+        fromItem.level = 0;
+        appState.career.maxUpgrade = Math.max(appState.career.maxUpgrade || 0, toItem.level);
+        sound.playUpgrade();
+        persist();
+        renderActiveCamp();
+        ui.showGlobalToast(`🔁 ${toItem.name} が +${toItem.level} になりました！`);
+      },
+    });
+  },
+  onSynthesizeItem: (itemId) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const item = appState.inventory.find((i) => i.id === itemId);
+    const nextId = getNextRarity(item?.rarity);
+    if (!item || !nextId) return;
+    const materials = getSynthesizeMaterials(item, appState.inventory, appState.equipped);
+    const cost = getSynthesizeCost(item);
+    if (materials.length < 2 || appState.gold < cost) return;
+    const nextRar = RARITIES[nextId];
+    const consumed = materials.slice(0, 2);
+    ui.openConfirmModal({
+      title: "🧵 仕立て（レアリティ昇格）",
+      message: `${item.name} を ${RARITIES[item.rarity].label} → ${nextRar.label} へ昇格しますか？`,
+      note: `※ 同種・同レアの未装備/未ロック素材 2個 と ${cost} G を消費します。強化値(+${item.level || 0})・染色・既存OPは維持されます。`,
+      confirmLabel: `🧵 ${nextRar.label}へ昇格`,
+      onConfirm: () => {
+        const latestMats = getSynthesizeMaterials(item, appState.inventory, appState.equipped);
+        if (latestMats.length < 2 || appState.gold < cost) return;
+        const removeIds = new Set(latestMats.slice(0, 2).map((m) => m.id));
+        if (!applyItemSynthesize(item)) return;
+        appState.inventory = appState.inventory.filter((it) => !removeIds.has(it.id));
+        appState.gold -= cost;
+        sound.playChest();
+        persist();
+        renderActiveCamp();
+        ui.showGlobalToast(`🧵 ${item.name} が ${nextRar.label} に昇格しました！`);
+      },
+    });
+  },
+  onRerollItem: (itemId) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const item = appState.inventory.find((i) => i.id === itemId);
+    if (!item || item.pendingRandomOps) return;
     const cost = getRerollCost(item);
     if (appState.gold < cost) return;
-    if (!rerollRandomOps(item)) return;
+    const candidate = rollCandidateRandomOps(item);
+    if (!candidate) return;
     appState.gold -= cost;
+    item.pendingRandomOps = candidate;
     appState.career.rerollCount = (appState.career.rerollCount || 0) + 1;
     sound.playUpgrade();
+    persist();
+    renderActiveCamp();
+  },
+  onResolveReroll: (itemId, accept) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const item = appState.inventory.find((i) => i.id === itemId);
+    if (!item || !item.pendingRandomOps) return;
+    if (accept) {
+      item.randomOps = item.pendingRandomOps;
+      sound.playUpgrade();
+    } else {
+      sound.playEquip();
+    }
+    delete item.pendingRandomOps;
+    persist();
+    renderActiveCamp();
+  },
+  onDyeItem: (itemId, hex) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const item = appState.inventory.find((i) => i.id === itemId);
+    if (!item) return;
+    const cost = hex ? getDyeCost(item) : 0;
+    if (cost > 0 && appState.gold < cost) return;
+    if (!applyItemDye(item, hex)) return;
+    if (cost > 0) appState.gold -= cost;
+    sound.playEquip();
+    rebuildPlayerSprite();
+    persist();
+    renderActiveCamp();
+  },
+  onLayeredFromItem: (itemId) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const item = appState.inventory.find((i) => i.id === itemId);
+    if (!item) return;
+    const key = getItemCodexKey(item);
+    registerDiscoveredItems(appState, [item]);
+    if (!appState.layered) appState.layered = normalizeLayeredMap(null);
+    const cur = appState.layered[item.slot];
+    if (cur && typeof cur === "object" && cur.key === key) {
+      appState.layered[item.slot] = null;
+      ui.showGlobalToast(`✨ ${item.name} の重ね着を解除しました`);
+    } else {
+      const catalog = getItemCodexCatalog();
+      const entry = (catalog[item.slot] || []).find((e) => e.key === key);
+      let palIdx = 0;
+      const baseColor = item.originalPalette?.["1"] || item.palette?.["1"];
+      if (entry?.palettes && baseColor) {
+        const foundIdx = entry.palettes.findIndex((p) => p?.["1"] === baseColor);
+        if (foundIdx >= 0) palIdx = foundIdx;
+      }
+      const nextLayer = { key, paletteIndex: palIdx };
+      if (item.dyedHex && /^#[0-9a-fA-F]{6}$/.test(item.dyedHex)) {
+        nextLayer.dyedHex = item.dyedHex;
+      }
+      appState.layered[item.slot] = nextLayer;
+      appState.career.usedLayered = true;
+      ui.showGlobalToast(`✨ ${item.name} を重ね着に設定しました`);
+    }
+    sound.playEquip();
+    rebuildPlayerSprite();
+    persist();
+    renderActiveCamp();
+  },
+  onLayeredSeriesFromItem: (itemId) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const item = appState.inventory.find((i) => i.id === itemId);
+    const series = getItemSeries(item);
+    if (!series) return;
+    const discovered = getDiscoveredItemKeySet(appState);
+    const catalog = getItemCodexCatalog();
+    if (!appState.layered) appState.layered = normalizeLayeredMap(null);
+    let applied = 0;
+    for (const slot of ["head", "body", "arms", "waist", "feet"]) {
+      const spriteId = series.parts[slot];
+      if (!spriteId) continue;
+      const entry = (catalog[slot] || []).find((e) => e.spriteId === spriteId && discovered.has(e.key));
+      if (entry) {
+        appState.layered[slot] = { key: entry.key, paletteIndex: 0 };
+        applied += 1;
+      }
+    }
+    if (applied > 0) {
+      appState.career.usedLayered = true;
+      sound.playUpgrade();
+      rebuildPlayerSprite();
+      persist();
+      renderActiveCamp();
+      ui.showGlobalToast(`👗 ${series.name}（${applied}部位）を一括重ね着しました！`);
+    }
+  },
+  onRandomCoord: () => {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const theme = pick(HAIR_THEMES);
+    if (DEBUG_MODE_ENABLED && debugActive && debugState) {
+      debugState.hairTheme = theme.id;
+      for (const slot of ["head", "body", "arms", "waist", "feet"]) {
+        const list = debugState.inventory.filter((i) => i.slot === slot);
+        debugState.equipped[slot] = list.length > 0 ? pick(list).id : null;
+      }
+      sound.playEquip();
+      rebuildPlayerSprite();
+      renderActiveCamp();
+      ui.showGlobalToast("🎲 おまかせ試着コーデを適用しました！");
+      return;
+    }
+    appState.hairTheme = theme.id;
+    if (!Array.isArray(appState.career.usedHairThemes)) appState.career.usedHairThemes = [];
+    if (!appState.career.usedHairThemes.includes(theme.id)) {
+      appState.career.usedHairThemes.push(theme.id);
+    }
+    const discovered = getDiscoveredItemKeySet(appState);
+    const catalog = getItemCodexCatalog();
+    if (!appState.layered) appState.layered = normalizeLayeredMap(null);
+    let count = 0;
+    for (const slot of ["head", "body", "arms", "waist", "feet"]) {
+      const candidates = (catalog[slot] || []).filter((e) => discovered.has(e.key));
+      if (candidates.length > 0) {
+        const entry = pick(candidates);
+        const palCount = entry.palettes?.length || 1;
+        appState.layered[slot] = { key: entry.key, paletteIndex: Math.floor(Math.random() * palCount) };
+        count += 1;
+      }
+    }
+    if (count > 0) appState.career.usedLayered = true;
+    sound.playEquip();
+    rebuildPlayerSprite();
+    persist();
+    renderActiveCamp();
+    ui.showGlobalToast(`🎲 おまかせコーデ（髪色: ${theme.name}）を適用しました！`);
+  },
+  onMarkItemSeen: (itemId) => {
+    const st = getActiveState();
+    const item = st.inventory.find((i) => i.id === itemId);
+    if (item && item.isNew) {
+      delete item.isNew;
+    }
+  },
+  onSelectStage: (stageIndex) => {
+    if (DEBUG_MODE_ENABLED && debugActive) return;
+    const clamped = Math.max(0, Math.min(appState.unlockedStageIndex || 0, Number(stageIndex) || 0));
+    appState.lastStageIndex = clamped;
+    persist();
+  },
+  onToggleHardMode: () => {
+    const hardAllowed = (DEBUG_MODE_ENABLED && debugActive) || (appState.clearedStages?.length || 0) >= 1;
+    if (!hardAllowed) return;
+    const st = getActiveState();
+    st.hardMode = !st.hardMode;
+    sound.playEquip();
     persist();
     renderActiveCamp();
   },
@@ -533,12 +795,26 @@ const ui = new GameUI({
     } else {
       const discovered = getDiscoveredItemKeySet(appState);
       if (!discovered.has(entryKey)) return;
-      appState.layered[slot] = { key: entryKey, paletteIndex: Number(paletteIndex) || 0 };
+      appState.layered[slot] = { key: entryKey, paletteIndex: Number(paletteIndex) || 0, dyedHex: null };
       appState.career.usedLayered = true;
     }
     sound.playEquip();
     rebuildPlayerSprite();
-    saveGameData(appState);
+    saveWithWarning(appState);
+    renderActiveCamp();
+    ui.renderCodex(appState, spriteCache);
+  },
+  onSetLayeredDye: (slot, hex) => {
+    if (!SLOTS.includes(slot)) return;
+    const cur = appState.layered?.[slot];
+    if (!cur || typeof cur !== "object" || typeof cur.key !== "string") return;
+    const validHex = typeof hex === "string" && /^#[0-9a-fA-F]{6}$/.test(hex) ? hex : null;
+    appState.layered[slot] = validHex
+      ? { ...cur, dyedHex: validHex }
+      : { key: cur.key, paletteIndex: Number(cur.paletteIndex) || 0 };
+    sound.playEquip();
+    rebuildPlayerSprite();
+    saveWithWarning(appState);
     renderActiveCamp();
     ui.renderCodex(appState, spriteCache);
   },
@@ -546,7 +822,7 @@ const ui = new GameUI({
     appState.layered = normalizeLayeredMap(null);
     sound.playEquip();
     rebuildPlayerSprite();
-    saveGameData(appState);
+    saveWithWarning(appState);
     renderActiveCamp();
     ui.renderCodex(appState, spriteCache);
   },
@@ -574,7 +850,7 @@ const ui = new GameUI({
       appState.disabledAchievementPassives.push(achId);
     }
     sound.playEquip();
-    saveGameData(appState);
+    saveWithWarning(appState);
     renderActiveCamp();
     ui.renderCodex(appState, spriteCache);
   },
@@ -587,7 +863,7 @@ const ui = new GameUI({
         .map((a) => a.id);
     }
     sound.playEquip();
-    saveGameData(appState);
+    saveWithWarning(appState);
     renderActiveCamp();
     ui.renderCodex(appState, spriteCache);
   },
@@ -596,28 +872,38 @@ const ui = new GameUI({
     const enabled = sound.toggleBgm();
     appState.bgmEnabled = enabled;
     ui.setBgmUI(enabled);
-    if (enabled) sound.playBgm(mode === "CAMP" ? "camp" : "battle");
-    saveGameData(appState);
+    if (enabled) {
+      const tr = getCurrentBgmTrack();
+      if (tr) sound.playBgm(tr);
+    }
+    saveWithWarning(appState);
+  },
+  onToggleReachCircle: () => {
+    appState.showReachCircle = !(appState.showReachCircle ?? true);
+    ui.setReachCircleUI(appState.showReachCircle);
+    sound.playEquip();
+    saveWithWarning(appState);
   },
   onChangeBgmVolume: (volume) => {
     sound.init();
     sound.setBgmVolume(volume);
     appState.bgmVolume = sound.bgmVolume;
     ui.setVolumeUI(appState.bgmVolume, appState.seVolume);
-    saveGameData(appState);
+    saveWithWarning(appState);
   },
   onChangeSeVolume: (volume, preview = false) => {
     sound.init();
     sound.setSeVolume(volume);
     appState.seVolume = sound.seVolume;
     ui.setVolumeUI(appState.bgmVolume, appState.seVolume);
-    saveGameData(appState);
+    saveWithWarning(appState);
     if (preview) sound.playEquip();
   },
   onOpenSettings: () => {
     ui.setMuteUI(appState.muted);
     ui.setBgmUI(appState.bgmEnabled);
     ui.setVolumeUI(appState.bgmVolume, appState.seVolume);
+    ui.setReachCircleUI(appState.showReachCircle ?? true);
     ui.openSettingsModal(exportSaveDataJson(appState));
   },
   onBackToTitle: () => {
@@ -636,6 +922,7 @@ const ui = new GameUI({
     const item = rollShopBoxItem(boxId, maxStage.stagePower, discoveredSet);
     const isNew = !discoveredSet.has(getItemCodexKey(item));
     appState.gold -= box.price;
+    item.isNew = true;
     appState.inventory.push(item);
     appState.career.shopBuys = (appState.career.shopBuys || 0) + 1;
     registerDiscoveredItems(appState, [item]);
@@ -728,8 +1015,10 @@ const ui = new GameUI({
     ui.setMuteUI(appState.muted);
     ui.setBgmUI(appState.bgmEnabled);
     ui.setVolumeUI(appState.bgmVolume, appState.seVolume);
+    ui.setReachCircleUI(appState.showReachCircle ?? true);
     if (appState.bgmEnabled && !appState.muted) {
-      sound.playBgm(mode === "CAMP" ? "camp" : "battle");
+      const tr = getCurrentBgmTrack();
+      if (tr) sound.playBgm(tr);
     } else {
       sound.stopBgmTimer();
     }
@@ -788,20 +1077,27 @@ const ui = new GameUI({
       (it) => !eqIds.has(it.id) && !it.locked && allowed.has(it.rarity)
     );
     if (targets.length === 0) {
-      alert(`売却対象（未装備・未ロックの ${label}）がありません。`);
+      ui.showGlobalToast(`売却対象（未装備・未ロックの ${label}）がありません。`, "info");
       return;
     }
     const totalGold = targets.reduce((sum, it) => sum + getSellPrice(it), 0);
-    if (!confirm(`未装備・未ロックの ${label} 装備 ${targets.length} 個を一括売却して +${totalGold} G を獲得しますか？`)) {
-      return;
-    }
-    const targetIds = new Set(targets.map((t) => t.id));
-    appState.inventory = appState.inventory.filter((it) => !targetIds.has(it.id));
-    appState.gold += totalGold;
-    appState.career.totalSells = (appState.career.totalSells || 0) + targets.length;
-    sound.playChest();
-    persist();
-    renderActiveCamp();
+    ui.openConfirmModal({
+      title: "🧹 一括売却の確認",
+      message: `未装備・未ロックの ${label} 装備 ${targets.length} 個を一括売却しますか？`,
+      note: `獲得ゴールド: +${totalGold} G（ロック中・装備中のアイテムは保護されます）`,
+      confirmLabel: `🪙 ${targets.length}個を売却 (+${totalGold} G)`,
+      danger: true,
+      onConfirm: () => {
+        const targetIds = new Set(targets.map((t) => t.id));
+        appState.inventory = appState.inventory.filter((it) => !targetIds.has(it.id));
+        appState.gold += totalGold;
+        appState.career.totalSells = (appState.career.totalSells || 0) + targets.length;
+        sound.playChest();
+        persist();
+        renderActiveCamp();
+        ui.showGlobalToast(`🪙 ${targets.length} 個を売却して +${totalGold} G を獲得しました！`);
+      },
+    });
   },
   onStartBattle: (stageIndex) => {
     startBattle(stageIndex);
@@ -810,7 +1106,7 @@ const ui = new GameUI({
     const muted = sound.toggleMute();
     appState.muted = muted;
     ui.setMuteUI(muted);
-    saveGameData(appState);
+    saveWithWarning(appState);
   },
   onResetSave: () => {
     debugActive = false;
@@ -821,6 +1117,7 @@ const ui = new GameUI({
     ui.setMuteUI(appState.muted);
     ui.setBgmUI(appState.bgmEnabled);
     ui.setVolumeUI(appState.bgmVolume, appState.seVolume);
+    ui.setReachCircleUI(appState.showReachCircle ?? true);
     renderActiveCamp();
     if (ui.isSettingsModalOpen()) {
       ui.openSettingsModal(exportSaveDataJson(appState));
@@ -854,9 +1151,24 @@ const ui = new GameUI({
   onRetryBattle: () => {
     startBattle(currentStageIndex);
   },
+  onNextStage: (nextIndex) => {
+    startBattle(nextIndex);
+  },
+  onTriggerDash: () => {
+    if (mode === "BATTLE" && player) {
+      player.triggerDash(getMoveVector());
+    }
+  },
 });
 
 // ==================== 状態遷移 ====================
+function getCurrentBgmTrack() {
+  if (mode === "CAMP") return "camp";
+  if (mode === "TITLE" || mode === "RESULT") return null;
+  if (enemyMgr?.bossRef && !enemyMgr.bossRef.dead) return "boss";
+  return getBattleBgmTrack(STAGES[currentStageIndex]);
+}
+
 function enterCamp() {
   mode = "CAMP";
   joystick.active = false;
@@ -868,9 +1180,16 @@ function enterCamp() {
 
 function startBattle(stageIndex) {
   sound.init();
-  sound.playBgm("battle");
   currentStageIndex = Math.max(0, Math.min(STAGES.length - 1, stageIndex));
-  const stage = STAGES[currentStageIndex];
+  const stNow = getActiveState();
+  const hardAllowed = (DEBUG_MODE_ENABLED && debugActive) || (appState.clearedStages?.length || 0) >= 1;
+  const stage = buildEffectiveStage(STAGES[currentStageIndex], Boolean(stNow.hardMode && hardAllowed));
+  currentBattleStage = stage;
+  sound.playBgm(getBattleBgmTrack(stage));
+  if (!(DEBUG_MODE_ENABLED && debugActive)) {
+    appState.lastStageIndex = currentStageIndex;
+    persist();
+  }
 
   rebuildPlayerSprite();
   elementSys = new ElementSystem();
@@ -891,6 +1210,8 @@ function startBattle(stageIndex) {
   enemyMgr = new EnemyManager(stage, { goldBonus: player.stats.goldBonus || 0 });
   pendingLevelUps = 0;
   pendingElementUps = 0;
+  levelUpRerolls = 3;
+  elementRerolls = 2;
   battleElapsed = 0;
   victoryDelayTimer = -1;
   screenShake = 0;
@@ -904,8 +1225,13 @@ function startBattle(stageIndex) {
 
   mode = "BATTLE";
   ui.showScreen("BATTLE");
+  ui.setBattleDebugMode(DEBUG_MODE_ENABLED && debugActive);
   ui.updateBattleHud(player, enemyMgr, stage, 0, elementSys);
-  ui.showToast(`⚔️ ${stage.name} スタート！`);
+  ui.showToast(
+    DEBUG_MODE_ENABLED && debugActive
+      ? `🧪 試着バトル: ${stage.name}（セーブ非保存）`
+      : `⚔️ ${stage.name} スタート！`
+  );
 }
 
 function processPendingModals() {
@@ -919,53 +1245,90 @@ function processPendingModals() {
   }
 }
 
-function triggerLevelUp() {
+function rollLevelUpChoices(excludeIds = new Set()) {
+  const fresh = LEVELUP_UPGRADES.filter((u) => !excludeIds.has(u.id));
+  const poolSource = fresh.length >= 3 ? fresh : LEVELUP_UPGRADES;
+  return [...poolSource].sort(() => Math.random() - 0.5).slice(0, 3);
+}
+
+function triggerLevelUp(excludeIds = new Set()) {
   mode = "LEVELUP";
   joystick.active = false;
   sound.playLevelUp();
 
-  // 3択をランダム選出
-  const pool = [...LEVELUP_UPGRADES].sort(() => Math.random() - 0.5).slice(0, 3);
-  ui.showLevelUpModal(pool, (choice) => {
-    choice.apply(player.buffs, player);
-    player.recalcStats();
-    sound.playEquip();
-    mode = "BATTLE";
-    ui.showScreen("BATTLE");
-    processPendingModals();
-  });
+  const pool = rollLevelUpChoices(excludeIds);
+  ui.showLevelUpModal(
+    pool,
+    (choice) => {
+      choice.apply(player.buffs, player);
+      player.recalcStats();
+      sound.playEquip();
+      mode = "BATTLE";
+      ui.showScreen("BATTLE");
+      processPendingModals();
+    },
+    {
+      rerollsLeft: levelUpRerolls,
+      onReroll: () => {
+        if (levelUpRerolls <= 0) return;
+        levelUpRerolls -= 1;
+        sound.playEquip();
+        const nextExclude = new Set(pool.map((p) => p.id));
+        triggerLevelUp(nextExclude);
+      },
+    }
+  );
 }
 
-function triggerElementUp() {
+function triggerElementUp(prevIds = null) {
   mode = "ELEMENT_UP";
   joystick.active = false;
   sound.playChest();
 
-  const choices = elementSys.rollChoices();
-  ui.showElementModal(choices, (choice) => {
-    elementSys.applyChoice(choice.id);
-    if (!appState.discoveredElements.includes(choice.id)) {
-      appState.discoveredElements.push(choice.id);
-      persist();
+  let choices = elementSys.rollChoices();
+  if (prevIds) {
+    const prevKey = prevIds.join(",");
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (choices.map((c) => c.id).join(",") !== prevKey) break;
+      choices = elementSys.rollChoices();
     }
-    player.recalcStats();
-    ui.showToast(
-      choice.isUltimate
-        ? `👑 全属性統合【${choice.def.icon}${choice.def.name} Lv.${choice.nextLv}】降臨！`
-        : choice.isFusion
-          ? `✨ 合成属性【${choice.def.icon}${choice.def.name} Lv.${choice.nextLv}】覚醒！`
-          : `🔮 ${choice.def.icon}${choice.def.name}属性 Lv.${choice.nextLv} 付与！`
-    );
-    mode = "BATTLE";
-    ui.showScreen("BATTLE");
-    processPendingModals();
-  });
+  }
+  ui.showElementModal(
+    choices,
+    (choice) => {
+      elementSys.applyChoice(choice.id);
+      if (!appState.discoveredElements.includes(choice.id)) {
+        appState.discoveredElements.push(choice.id);
+        persist();
+      }
+      player.recalcStats();
+      ui.showToast(
+        choice.isUltimate
+          ? `👑 全属性統合【${choice.def.icon}${choice.def.name} Lv.${choice.nextLv}】降臨！`
+          : choice.isFusion
+            ? `✨ 合成属性【${choice.def.icon}${choice.def.name} Lv.${choice.nextLv}】覚醒！`
+            : `🔮 ${choice.def.icon}${choice.def.name}属性 Lv.${choice.nextLv} 付与！`
+      );
+      mode = "BATTLE";
+      ui.showScreen("BATTLE");
+      processPendingModals();
+    },
+    {
+      rerollsLeft: elementRerolls,
+      onReroll: () => {
+        if (elementRerolls <= 0) return;
+        elementRerolls -= 1;
+        sound.playEquip();
+        triggerElementUp(choices.map((c) => c.id));
+      },
+    }
+  );
 }
 
 function finishBattle(cleared) {
   mode = "RESULT";
   joystick.active = false;
-  const stage = STAGES[currentStageIndex];
+  const stage = currentBattleStage || STAGES[currentStageIndex];
 
   // クリア時、残っている宝箱を自動回収
   if (cleared && enemyMgr.chests.length > 0) {
@@ -982,7 +1345,11 @@ function finishBattle(cleared) {
   }
 
   // 戦利品を反映＆セーブ（デバッグ試着中は通常セーブデータを変更しない）
+  let newlyUnlockedStage = null;
   if (!(DEBUG_MODE_ENABLED && debugActive)) {
+    for (const it of enemyMgr.lootEarned) {
+      if (it) it.isNew = true;
+    }
     appState.gold += enemyMgr.goldEarned;
     appState.inventory.push(...enemyMgr.lootEarned);
     registerDiscoveredItems(appState, enemyMgr.lootEarned);
@@ -997,8 +1364,16 @@ function finishBattle(cleared) {
       if (!appState.clearedStages.includes(stage.id)) {
         appState.clearedStages.push(stage.id);
       }
+      if (stage.isHard) {
+        if (!Array.isArray(appState.clearedHardStages)) appState.clearedHardStages = [];
+        if (!appState.clearedHardStages.includes(stage.id)) {
+          appState.clearedHardStages.push(stage.id);
+        }
+      }
       if (currentStageIndex + 1 > appState.unlockedStageIndex && currentStageIndex + 1 < STAGES.length) {
         appState.unlockedStageIndex = currentStageIndex + 1;
+        appState.lastStageIndex = currentStageIndex + 1;
+        newlyUnlockedStage = STAGES[currentStageIndex + 1];
       }
     }
     persist();
@@ -1011,6 +1386,14 @@ function finishBattle(cleared) {
     sound.playDefeat();
   }
 
+  const nextStageIndex =
+    cleared && currentStageIndex + 1 < STAGES.length ? currentStageIndex + 1 : null;
+
+  const battleReport = enemyMgr.getBattleReport(
+    battleElapsed,
+    player?.equippedItems?.weapon?.name || null
+  );
+
   ui.showResultModal({
     cleared,
     elapsedTime: battleElapsed,
@@ -1019,12 +1402,26 @@ function finishBattle(cleared) {
     loot: enemyMgr.lootEarned,
     state: appState,
     canManageLoot: !(DEBUG_MODE_ENABLED && debugActive),
+    nextStageIndex,
+    newlyUnlockedStage,
+    battleReport,
+    isHard: Boolean(stage.isHard),
   });
 }
 
 // ==================== 入力ハンドリング ====================
 window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape" && ui.isConfirmModalOpen()) {
+    e.preventDefault();
+    ui.closeConfirmModal();
+    return;
+  }
   if (mode === "LEVELUP" || mode === "ELEMENT_UP") {
+    if (e.code === "KeyR") {
+      e.preventDefault();
+      ui.triggerChoiceReroll?.();
+      return;
+    }
     const numMap = { Digit1: 0, Numpad1: 0, Digit2: 1, Numpad2: 1, Digit3: 2, Numpad3: 2 };
     if (e.code in numMap) {
       e.preventDefault();
@@ -1073,6 +1470,11 @@ window.addEventListener("keydown", (e) => {
     retreatReturnMode = null;
     return;
   }
+  if ((e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight") && mode === "BATTLE" && player) {
+    e.preventDefault();
+    player.triggerDash(getMoveVector());
+    return;
+  }
   if ((e.code === "Escape" || e.code === "KeyP") && (mode === "BATTLE" || mode === "PAUSED")) {
     e.preventDefault();
     if (mode === "BATTLE") {
@@ -1100,9 +1502,18 @@ window.addEventListener("keyup", (e) => {
   keys.delete(e.code);
 });
 
-window.addEventListener("blur", () => {
+function autoPauseOnBackground() {
   keys.clear();
   joystick.active = false;
+  if (mode === "BATTLE" && player && elementSys) {
+    mode = "PAUSED";
+    ui.showPauseModal(player, elementSys);
+  }
+}
+
+window.addEventListener("blur", autoPauseOnBackground);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) autoPauseOnBackground();
 });
 
 // タッチ／マウスドラッグによるバーチャルジョイスティック
@@ -1275,7 +1686,7 @@ function loop(now) {
     const visualWeapon = getVisualItemsMap().weapon;
     ui.renderPreview(spriteCache, animClock, visualWeapon || "sword");
   } else if (mode === "BATTLE" && player && enemyMgr) {
-    const stage = STAGES[currentStageIndex];
+    const stage = currentBattleStage || STAGES[currentStageIndex];
     battleElapsed += dt;
     if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 16);
 
@@ -1306,7 +1717,9 @@ function loop(now) {
         pendingLevelUps += 1;
       },
       onElementOrb: (pts) => {
-        if (elementSys && elementSys.addPoints(pts)) {
+        const mult = player?.stats?.elemOrbMult || 1;
+        const gained = Math.round(pts * mult * 10) / 10;
+        if (elementSys && elementSys.addPoints(gained)) {
           pendingElementUps += 1;
         }
       },
@@ -1342,7 +1755,7 @@ function loop(now) {
     ui.updateBattleHud(player, enemyMgr, stage, battleElapsed, elementSys);
   } else if ((mode === "LEVELUP" || mode === "ELEMENT_UP" || mode === "PAUSED" || mode === "RESULT") && player && enemyMgr) {
     // モーダル背面も静止フレームを維持
-    renderBattleFrame(STAGES[currentStageIndex]);
+    renderBattleFrame(currentBattleStage || STAGES[currentStageIndex]);
   }
 
   requestAnimationFrame(loop);
@@ -1363,10 +1776,12 @@ function renderBattleFrame(stage) {
   drawBackgroundTiles(player.x, player.y, stage);
   if (elementSys) elementSys.drawGroundEffects(ctx);
   enemyMgr.draw(ctx);
-  player.draw(ctx, 2); // 32x40 を 2倍（64x80）でくっきり描画
+  player.draw(ctx, 2, { showReachCircle: appState.showReachCircle !== false }); // 32x40 を 2倍（64x80）でくっきり描画
   if (elementSys) elementSys.drawTopEffects(ctx, player);
 
   ctx.restore();
+
+  enemyMgr.drawOffscreenIndicators(ctx, player, canvas.width, canvas.height, animClock);
 
   drawVirtualJoystick();
 }
@@ -1521,15 +1936,27 @@ ui.setAppVersion(APP_VERSION);
 ui.setMuteUI(appState.muted);
 ui.setBgmUI(appState.bgmEnabled);
 ui.setVolumeUI(appState.bgmVolume, appState.seVolume);
+ui.setReachCircleUI(appState.showReachCircle ?? true);
 ui.showScreen("CAMP");
 renderActiveCamp();
 titleScreenCtrl = setupTitleScreen();
 runSplashSequence(() => titleScreenCtrl.arm());
+const initialPriorityKeys = new Set();
+for (const item of Object.values(getVisualItemsMap(appState))) {
+  if (item?.slot && item?.spriteId) initialPriorityKeys.add(`${item.slot}:${item.spriteId}`);
+}
+for (const item of appState.inventory || []) {
+  if (item?.slot && item?.spriteId) initialPriorityKeys.add(`${item.slot}:${item.spriteId}`);
+}
+
 onSpritesAssetsReady(() => {
   const st = getActiveState();
   spriteCache.rebuild(getVisualItemsMap(st), st.hairTheme || "sakura", true);
   if (mode === "CAMP" || mode === "TITLE") {
     renderActiveCamp();
+    if (ui.isCodexModalOpen()) {
+      ui.renderCodex(appState, spriteCache);
+    }
   }
-});
+}, initialPriorityKeys);
 requestAnimationFrame(loop);
